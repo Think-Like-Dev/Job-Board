@@ -177,7 +177,13 @@ class CandidateJobMatch(SQLModel, table=True):
 
 
 class CancelledApplication(SQLModel, table=True):
-    """Applications the AI service must not score (or must stop scoring)."""
+    """Applications the AI service must not score (or must stop scoring).
+
+    The core API cannot be read from this service, so a withdrawal or a
+    rejection travels over the broker and is recorded here. The scoring
+    consumer checks this table before it starts a run and again before it
+    publishes a result.
+    """
 
     __tablename__ = "cancelled_applications"
 

@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import json
 
-from app.schemas.job_match import JobSpec
-from app.schemas.resume import ResumeExtractionSchema
+from app.schemas.ats import JobSpec, ResumeExtractionSchema
 
 RESUME_EXTRACTION_SYSTEM = """You extract structured data from resumes.
 Return only the requested fields. Never invent employers, dates, degrees, certifications, or skills.

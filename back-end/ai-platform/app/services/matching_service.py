@@ -7,17 +7,20 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.core.config import Settings
 from app.core.exceptions import ResumeNotFound
 from app.models.ats import ResumeAnalysis
-from app.schemas.ats import EvaluateMatchRequest, EvaluateMatchResponse
-from app.schemas.job_match import QualitativeEvaluationSchema
-from app.schemas.resume import ResumeExtractionSchema
-from app.schemas.scoring import ComponentScores
+from app.schemas.ats import (
+    ComponentScores,
+    EvaluateMatchRequest,
+    EvaluateMatchResponse,
+    QualitativeEvaluationSchema,
+    ResumeExtractionSchema,
+)
 from app.services.embedding_service import EmbeddingService
-from app.services.evaluation_quality import sanitise_evaluation
+from app.services.text_utils import sanitise_evaluation
 from app.services.job_service import JobService
 from app.services.match_store import upsert_match
 from app.services.orchestrator import LLMOrchestrator
 from app.services.prompts import EVALUATION_SYSTEM, evaluation_user_prompt
-from app.services.scoring.engine import score_candidate
+from app.services.scoring import score_candidate
 
 
 class MatchingService:

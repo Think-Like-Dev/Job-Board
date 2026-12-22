@@ -261,12 +261,19 @@ def _has_repetition_loop(text: str) -> bool:
     normalized = " ".join(text.split()).casefold()
     if len(normalized) < 120:
         return False
-    for span in (16, 32, 64):
-        step = max(1, span // 2)
-        for start in range(0, len(normalized) - span, step):
-            unit = normalized[start : start + span].strip()
-            if unit and unit * 6 in normalized:
-                return True
+    # A loop can repeat a phrase of any length, not only 16/32/64 chars.
+    # Match at lag `period` instead; 6 copies of a >=16-char phrase means
+    # at least five full periods of equal characters in a row.
+    max_period = min(512, len(normalized) // 6)
+    for period in range(16, max_period + 1):
+        run = 0
+        for index in range(period, len(normalized)):
+            if normalized[index] == normalized[index - period]:
+                run += 1
+                if run >= period * 5:
+                    return True
+            else:
+                run = 0
     return False
 
 

@@ -102,7 +102,12 @@ function Wait-Ready {
 
 function Quote-CommandArgument {
     param([string]$Value)
-    return '"' + ($Value -replace '"', '\"') + '"'
+    # Valid Windows paths/arguments never contain a quote. Backslash-escaping
+    # one would not be interpreted by cmd.exe, so reject it instead.
+    if ($Value.Contains('"')) {
+        throw "Command arguments cannot contain a double quote: $Value"
+    }
+    return '"' + $Value + '"'
 }
 
 function Start-DetachedProcess {
@@ -116,7 +121,10 @@ function Start-DetachedProcess {
 
     # Win32_Process.Create starts the process under WmiPrvSE rather than under
     # PowerShell/this terminal, so closing the terminal does not stop it.
-    # cmd.exe supplies the stdout/stderr file redirection.
+    # cmd.exe supplies the stdout/stderr file redirection. With `/s`, the extra
+    # outer quote pair makes cmd.exe strip only those two quotes and keep every
+    # argument/path quoted, so spaces and cmd metacharacters (&, (), etc.) in
+    # paths stay literal.
     $pieces = @((Quote-CommandArgument $FilePath))
     foreach ($arg in $ArgumentList) {
         $pieces += (Quote-CommandArgument $arg)

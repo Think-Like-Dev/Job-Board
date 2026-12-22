@@ -1,8 +1,18 @@
-"""Domain-neutral text helpers: rendering, grounding, extraction cleanup and narrative sanitisation."""
+"""Domain-neutral text helpers: grounding, dates, rendering and output cleanup.
+
+A quote a model claims comes from a resume is only trusted when it appears in
+the resume text after case, Unicode and punctuation normalisation. Dates are
+parsed into one representation so overlapping roles can be merged. The
+canonical resume rendering is what embeddings are computed from, and model
+output is cleaned (grounded/normalised) before it is stored or shown. No
+keyword, skill or role list is consulted.
+"""
 
 from __future__ import annotations
 
 import re
+import unicodedata
+from datetime import date
 
 from app.schemas.ats import (
     EducationEntry,
@@ -10,9 +20,185 @@ from app.schemas.ats import (
     QualitativeEvaluationSchema,
     ResumeExtractionSchema,
 )
-from app.services.scoring import contains_skill
+
+_SEPARATORS = re.compile(r"[\W_]+", re.UNICODE)
+_ELLIPSIS = re.compile(r"\.{2,}|…")
+
+_PRESENT_WORDS = {"present", "current", "now", "ongoing", "today"}
+_MONTHS = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
+}
+
+_YEAR_MONTH_DAY = re.compile(r"(?<!\d)((?:19|20)\d{2})[-/.](\d{1,2})(?:[-/.]\d{1,2})?(?!\d)")
+_MONTH_YEAR = re.compile(r"(?<!\d)(\d{1,2})[-/.]((?:19|20)\d{2})(?!\d)")
+_NAMED_MONTH_YEAR = re.compile(r"(?<![A-Za-z])([A-Za-z]{3,9})\.?[\s,'-]*((?:19|20)\d{2})(?!\d)")
+_DAY_NAMED_MONTH_YEAR = re.compile(
+    r"(?<!\d)\d{1,2}(?:st|nd|rd|th)?[\s,'-]+([A-Za-z]{3,9})\.?[\s,'-]+((?:19|20)\d{2})"
+)
+_YEAR_ONLY = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
+
+
+def normalise_text(value: str | None) -> str:
+    """Casefold, NFKC-normalise and reduce punctuation to single spaces."""
+    if not value:
+        return ""
+    text = unicodedata.normalize("NFKC", value).casefold()
+    text = _SEPARATORS.sub(" ", text)
+    return " ".join(text.split())
+
+
+def is_grounded(phrase: str | None, source: str | None) -> bool:
+    """True when ``phrase`` occurs in ``source`` as a contiguous phrase.
+
+    An empty source cannot disprove anything, so it accepts any non-empty
+    phrase. This matches the fallback used when a profile snapshot stands in
+    for unreadable resume text.
+    """
+    wanted = normalise_text(phrase)
+    if not wanted:
+        return False
+    if not normalise_text(source):
+        return True
+    return f" {wanted} " in f" {normalise_text(source)} "
+
+
+def evidence_is_grounded(evidence: str | None, source: str | None) -> bool:
+    """Whether a quoted piece of evidence is present in the resume.
+
+    A quote may join two passages with an ellipsis; each non-empty fragment
+    must be grounded on its own. Empty resume text can never ground a quote.
+    """
+    if not evidence or not evidence.strip() or not normalise_text(source):
+        return False
+    fragments = [part for part in _ELLIPSIS.split(evidence) if normalise_text(part)]
+    if not fragments:
+        return False
+    return all(is_grounded(fragment, source) for fragment in fragments)
+
+
+def _month_date(year: int, month: int) -> date | None:
+    if not 1 <= month <= 12:
+        return None
+    return date(year, month, 1)
+
+
+def parse_month(value: str | None) -> date | None:
+    """Parse a single date into the first day of its month."""
+    if not value or not str(value).strip():
+        return None
+    text = str(value).strip()
+    lowered = text.casefold().strip(" .,-")
+    if lowered in _PRESENT_WORDS:
+        return None
+
+    match = _YEAR_MONTH_DAY.search(text)
+    if match:
+        return _month_date(int(match.group(1)), int(match.group(2)))
+
+    match = _NAMED_MONTH_YEAR.search(text)
+    if match:
+        month = _MONTHS.get(match.group(1).casefold())
+        if month is not None:
+            return _month_date(int(match.group(2)), month)
+
+    match = _DAY_NAMED_MONTH_YEAR.search(text)
+    if match:
+        month = _MONTHS.get(match.group(1).casefold())
+        if month is not None:
+            return _month_date(int(match.group(2)), month)
+
+    match = _MONTH_YEAR.search(text)
+    if match:
+        return _month_date(int(match.group(2)), int(match.group(1)))
+
+    match = _YEAR_ONLY.search(text)
+    if match:
+        return _month_date(int(match.group(1)), 1)
+
+    return None
+
+
+def normalise_month(value: str | None) -> str | None:
+    """Return ``YYYY-MM`` for a parseable date, otherwise ``None``."""
+    parsed = parse_month(value)
+    if parsed is None:
+        return None
+    return f"{parsed.year:04d}-{parsed.month:02d}"
+
+
+def merged_experience_months(
+    entries: list[ExperienceEntry],
+    today: date | None = None,
+) -> float:
+    """Months covered by dated roles, merging overlapping or adjacent jobs."""
+    today = today or date.today()
+    intervals: list[tuple[date, date]] = []
+    for entry in entries:
+        start = parse_month(entry.start_date)
+        if start is None:
+            continue
+        end = parse_month(entry.end_date) or today
+        if end >= start:
+            intervals.append((start, end))
+    if not intervals:
+        return 0.0
+
+    intervals.sort()
+    total_days = 0
+    current_start, current_end = intervals[0]
+    for start, end in intervals[1:]:
+        if start <= current_end:
+            current_end = max(current_end, end)
+        else:
+            total_days += (current_end - current_start).days
+            current_start, current_end = start, end
+    total_days += (current_end - current_start).days
+    return total_days / 30.4375
+
+
+def grounded_evidence(requirement: str, resume_text: str | None) -> str:
+    """A short resume snippet that contains ``requirement`` as a whole phrase.
+
+    Used when the model's own quote is missing, paraphrased or misaligned.
+    Falls back to the requirement itself, which is grounded by definition once
+    the caller has checked it appears in the resume.
+    """
+    wanted = (requirement or "").strip()
+    if not wanted or not is_grounded(wanted, resume_text):
+        return ""
+    for line in (resume_text or "").splitlines():
+        if is_grounded(wanted, line):
+            snippet = " ".join(line.split())
+            if snippet and len(snippet) <= 240 and evidence_is_grounded(snippet, resume_text):
+                return snippet
+    return wanted
+
 
 FALLBACK_SUMMARY = "Candidate profile snapshot (resume text was unreadable)."
+
 
 def render_resume_text(extracted: ResumeExtractionSchema) -> str:
     """Renders the extraction as sectioned plain text, omitting empty sections."""
@@ -48,6 +234,7 @@ def render_resume_text(extracted: ResumeExtractionSchema) -> str:
 
     return "\n\n".join(sections).strip()
 
+
 def embedding_text(
     *,
     canonical_text: str,
@@ -75,6 +262,7 @@ def embedding_text(
 
     return (raw_text or summary or "").strip()
 
+
 def is_empty_extraction(extracted: ResumeExtractionSchema | None) -> bool:
     """True when the extraction carries no candidate data at all.
 
@@ -92,6 +280,7 @@ def is_empty_extraction(extracted: ResumeExtractionSchema | None) -> bool:
         or _real_summary(extracted)
     )
 
+
 def _identity(extracted: ResumeExtractionSchema) -> str:
     name = " ".join(part for part in (extracted.first_name, extracted.last_name) if part).strip()
     contact = " | ".join(
@@ -99,9 +288,11 @@ def _identity(extracted: ResumeExtractionSchema) -> str:
     )
     return "\n".join(part for part in (name, contact) if part)
 
+
 def _real_summary(extracted: ResumeExtractionSchema) -> str:
     summary = (extracted.executive_summary or "").strip()
     return "" if summary == FALLBACK_SUMMARY else summary
+
 
 def _experience(entry: ExperienceEntry) -> str:
     heading = " at ".join(part for part in (entry.role, entry.company) if part).strip()
@@ -112,6 +303,7 @@ def _experience(entry: ExperienceEntry) -> str:
     lines.extend(f"- {achievement}" for achievement in entry.achievements if achievement)
     return "\n".join(lines)
 
+
 def _education(entry: EducationEntry) -> str:
     degree = " in ".join(part for part in (entry.degree, entry.field_of_study) if part).strip()
     text = ", ".join(part for part in (degree, entry.institution) if part).strip()
@@ -119,10 +311,12 @@ def _education(entry: EducationEntry) -> str:
         text = f"{text} ({entry.graduation_year})" if text else str(entry.graduation_year)
     return text
 
+
 def _dates(start: str | None, end: str | None) -> str:
     if start and end:
         return f"{start} - {end}"
     return start or end or ""
+
 
 def _unique(values: list[str]) -> list[str]:
     """Keeps the first spelling of each value, case-insensitively."""
@@ -137,161 +331,85 @@ def _unique(values: list[str]) -> list[str]:
     return result
 
 
-_HEADINGS = {
-    "skills",
-    "technicalskills",
-    "programminglanguages",
-    "languages",
-    "corelanguages",
-    "frameworks",
-    "libraries",
-    "databases",
-    "tools",
-    "softskills",
-    "projects",
-    "experience",
-    "workexperience",
-    "education",
-    "certifications",
-    "summary",
-    "profile",
-    "aiframeworks",
-    "aiagenticframeworks",
-}
+_LIST_SEPARATORS = re.compile(r"[,;|]")
 
-_ROLE_WORDS = {"developer", "engineer", "manager", "analyst", "intern", "consultant"}
-
-_NON_SKILL_PREFIXES = {
-    "a",
-    "an",
-    "and",
-    "built",
-    "created",
-    "designed",
-    "developed",
-    "for",
-    "implemented",
-    "integrated",
-    "introduction",
-    "led",
-    "managed",
-    "the",
-    "using",
-    "with",
-    "worked",
-}
-
-_SOFT_SKILLS = {
-    "adaptability",
-    "analytical",
-    "communication",
-    "creativity",
-    "critical thinking",
-    "flexible",
-    "hardworking",
-    "interpersonal",
-    "leadership",
-    "organizational",
-    "problem solving",
-    "punctual",
-    "self-motivated",
-    "teamwork",
-    "time management",
-}
-
-_MAX_SKILL_WORDS = 3
-
-_MAX_SKILL_CHARS = 60
-
-_HEADING_KEY = re.compile(r"[^a-z]")
-
-_PHRASE = re.compile(r"[a-z0-9+#.]+")
 
 def clean_extraction(
     extracted: ResumeExtractionSchema,
     raw_text: str,
 ) -> ResumeExtractionSchema:
-    """Cleans the lists and grounds them in the resume text."""
+    """Grounds extracted terms in the resume and normalises its dates."""
     source = raw_text or ""
     return extracted.model_copy(
         update={
-            "skills": _clean_skills(extracted.skills, source),
-            "experience": [
-                entry for entry in extracted.experience if _keep_experience(entry, source)
-            ],
-            "education": [entry for entry in extracted.education if _keep_education(entry, source)],
-            "certifications": [
-                cert for cert in extracted.certifications if _grounded(cert, source)
-            ],
+            "skills": _clean_terms(extracted.skills, source, split=True),
+            "experience": _clean_experience(extracted.experience, source),
+            "education": _clean_education(extracted.education, source),
+            "certifications": _clean_terms(extracted.certifications, source, split=False),
         }
     )
 
-def _clean_skills(values: list[str], source: str) -> list[str]:
+
+def _clean_terms(values: list[str], source: str, *, split: bool) -> list[str]:
+    """Trims, deduplicates and grounds a list of terms.
+
+    When a single item is not grounded as written and may be a comma-separated
+    list the model left together, its pieces are grounded individually.
+    """
     cleaned: list[str] = []
     seen: set[str] = set()
 
-    for value in values:
-        for piece in re.split(r"[,;|]", value):
-            text = _skill_text(piece)
-            if not text:
-                continue
-            key = " ".join(text.casefold().split())
-            if key in seen:
-                continue
-            if not _grounded(text, source):
-                continue
-            seen.add(key)
-            cleaned.append(text)
+    def add(piece: str) -> None:
+        text = " ".join(piece.split()).strip()
+        if not text:
+            return
+        key = text.casefold()
+        if key in seen or not is_grounded(text, source):
+            return
+        seen.add(key)
+        cleaned.append(text)
 
+    for value in values:
+        text = " ".join(value.split()).strip()
+        if not text:
+            continue
+        if is_grounded(text, source):
+            add(text)
+            continue
+        if split and _LIST_SEPARATORS.search(text):
+            for piece in _LIST_SEPARATORS.split(text):
+                add(piece)
+        # An ungrounded term is dropped: the model invented it or paraphrased
+        # something the resume does not say.
     return cleaned
 
-def _skill_text(value: str) -> str:
-    text = re.sub(r"\(.*?\)", " ", value).strip()
-    if ":" in text:
-        # "Core Languages: Python" -> "Python"
-        text = text.split(":", 1)[1].strip()
-    text = text.strip(" -•\t")
-    if not text or len(text) > _MAX_SKILL_CHARS:
-        return ""
-    words = text.split()
-    if len(words) > _MAX_SKILL_WORDS:
-        return ""
-    if words[0].casefold() in _NON_SKILL_PREFIXES:
-        return ""
-    if any(word.casefold() in _ROLE_WORDS for word in words):
-        return ""
-    if text.casefold() in _SOFT_SKILLS:
-        return ""
-    if _HEADING_KEY.sub("", text.casefold()) in _HEADINGS:
-        return ""
-    return text
 
-def _keep_experience(entry: ExperienceEntry, source: str) -> bool:
-    if not source.strip():
-        return True
-    # The model invented an employer when the name is absent from the source.
-    return not entry.company or _phrase_grounded(entry.company, source)
+def _clean_experience(
+    entries: list[ExperienceEntry],
+    source: str,
+) -> list[ExperienceEntry]:
+    kept: list[ExperienceEntry] = []
+    for entry in entries:
+        if entry.company and not is_grounded(entry.company, source):
+            # The model invented an employer; its dates must not count either.
+            continue
+        kept.append(
+            entry.model_copy(
+                update={
+                    "start_date": normalise_month(entry.start_date),
+                    "end_date": normalise_month(entry.end_date),
+                }
+            )
+        )
+    return kept
 
-def _keep_education(entry: EducationEntry, source: str) -> bool:
-    if not source.strip():
-        return True
-    return not entry.institution or _phrase_grounded(entry.institution, source)
 
-def _phrase_grounded(value: str, source: str) -> bool:
-    """Whether the whole name appears as a phrase in the resume text.
-
-    Skills are matched word by word; an employer or an institution is a name,
-    so every word appearing somewhere in the resume is not enough.
-    """
-    phrase = " ".join(_PHRASE.findall(value.casefold()))
-    haystack = " ".join(_PHRASE.findall(source.casefold()))
-    return bool(phrase) and phrase in haystack
-
-def _grounded(value: str, source: str) -> bool:
-    """Whether every word of `value` appears in the resume text."""
-    if not source.strip():
-        return True
-    return contains_skill(source, value)
+def _clean_education(entries: list[EducationEntry], source: str) -> list[EducationEntry]:
+    return [
+        entry
+        for entry in entries
+        if not entry.institution or is_grounded(entry.institution, source)
+    ]
 
 
 _CONTROL = {
@@ -308,6 +426,8 @@ _CONTROL = {
     "true",
 }
 
+# Names the model sees in the prompt or the schema. A line made only of these
+# is an echo, not an assessment.
 _ECHO_KEYS = {
     "certifications",
     "component_scores",
@@ -315,7 +435,10 @@ _ECHO_KEYS = {
     "experience",
     "fit_analysis",
     "interview_questions",
+    "must_have_checks",
+    "nice_to_have_checks",
     "projects",
+    "ratings",
     "risks",
     "role",
     "semantic",
@@ -331,36 +454,44 @@ _ERROR_PREFIXES = (
     "the resume is missing",
     "validation",
 )
-
 _ERROR_MARKERS = (
     "field(s) do not match",
     "resume text was unreadable",
 )
 
 _WORDS = re.compile(r"\w+", re.UNICODE)
-
 _BULLET = re.compile(r"^(?:[-*•]|\d+[.)])\s+")
 
-def sanitise_evaluation(
-    evaluation: QualitativeEvaluationSchema,
-) -> QualitativeEvaluationSchema:
+
+def sanitise_evaluation[EvaluationT: QualitativeEvaluationSchema](
+    evaluation: EvaluationT,
+) -> EvaluationT:
     """Drops junk prose and junk bullets, keeping only readable text."""
-    return QualitativeEvaluationSchema(
-        fit_analysis=_clean_narrative(evaluation.fit_analysis),
-        strengths=_clean_items(evaluation.strengths),
-        risks=_clean_items(evaluation.risks),
-        interview_questions=_clean_items(evaluation.interview_questions),
+    return evaluation.model_copy(
+        update={
+            "fit_analysis": _clean_narrative(evaluation.fit_analysis),
+            "strengths": _clean_items(evaluation.strengths),
+            "risks": _clean_items(evaluation.risks),
+            "interview_questions": _clean_items(evaluation.interview_questions),
+        }
     )
 
+
 def _clean_narrative(value: str) -> str:
-    text = "\n".join(line.strip() for line in value.splitlines() if line.strip()).strip()
-    if not text or _is_junk(text):
+    lines: list[str] = []
+    for raw_line in value.splitlines():
+        line = raw_line.strip()
+        if line and not _is_junk(line):
+            lines.append(line)
+    text = "\n".join(lines).strip()
+    if not text:
         return ""
 
     words = _WORDS.findall(text.casefold())
     if len(words) < 8:
         return ""
     return text
+
 
 def _clean_items(values: list[str]) -> list[str]:
     cleaned: list[str] = []
@@ -375,6 +506,7 @@ def _clean_items(values: list[str]) -> list[str]:
         seen.add(key)
         cleaned.append(text)
     return cleaned
+
 
 def _is_junk(text: str) -> bool:
     lowered = " ".join(text.casefold().split()).strip(" .")

@@ -9,7 +9,11 @@ from app.graphs.nodes import GraphDependencies, ScoringState, build_nodes
 
 
 def build_resume_scoring_graph(deps: GraphDependencies) -> CompiledStateGraph:
-    """Builds the document pipeline and the scoring chain."""
+    """Builds the document pipeline and the scoring chain.
+
+    A document that cannot be read well enough goes to `manual_review` and
+    stops there: it is never scored on a bad extraction.
+    """
     nodes = build_nodes(deps)
     graph = StateGraph(ScoringState)
 
@@ -34,9 +38,9 @@ def build_resume_scoring_graph(deps: GraphDependencies) -> CompiledStateGraph:
         nodes["route_after_extraction"],
         {"score": "embed_job", "manual_review": "manual_review"},
     )
-    graph.add_edge("embed_job", "deterministic_scoring")
-    graph.add_edge("deterministic_scoring", "evaluation")
-    graph.add_edge("evaluation", "persist_match")
+    graph.add_edge("embed_job", "evaluation")
+    graph.add_edge("evaluation", "deterministic_scoring")
+    graph.add_edge("deterministic_scoring", "persist_match")
     graph.add_edge("persist_match", END)
     graph.add_edge("manual_review", END)
 

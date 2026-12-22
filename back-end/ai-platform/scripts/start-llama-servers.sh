@@ -20,7 +20,7 @@ set -euo pipefail
 
 MODELS_DIR="${MODELS_DIR:-$HOME/models}"
 LLAMA_SERVER="${LLAMA_SERVER:-$HOME/llama.cpp/llama-server}"
-CHAT_MODEL="${CHAT_MODEL:-qwen2.5-0.5b-instruct-q4_k_m.gguf}"
+CHAT_MODEL="${CHAT_MODEL:-qwen3.5-2b-unloop-q5_k_m.gguf}"
 # The correctly converted multilingual build: an XLM-R tokenizer, so Tamil,
 # Arabic and Chinese are real tokens instead of one <unk> per character. The
 # same upstream name is also used by a build that cannot read non-Latin text,
@@ -32,8 +32,10 @@ EMBEDDING_MODEL="${EMBEDDING_MODEL:-multilingual-e5-small-q8_0.gguf}"
 EMBEDDING_ALIAS="${EMBEDDING_ALIAS:-multilingual-e5-small-xlmr}"
 CHAT_PORT="${CHAT_PORT:-9931}"
 EMBEDDING_PORT="${EMBEDDING_PORT:-9932}"
-THREADS="${THREADS:-4}"
-CONTEXT_SIZE="${CONTEXT_SIZE:-16384}"
+THREADS="${THREADS:-6}"
+# 8 192 tokens holds our 16 000-character input cap plus the answer, and
+# keeps the KV cache small enough for the 2B model beside the Docker stack.
+CONTEXT_SIZE="${CONTEXT_SIZE:-8192}"
 
 die() {
   echo "" >&2
@@ -83,19 +85,22 @@ wait_ready() {
 
 echo "Starting the model servers..."
 
+# Bind every interface: a container reaches the host through the Docker
+# gateway, not through 127.0.0.1.
 if port_in_use "$CHAT_PORT"; then
   echo "  chat       already running on port $CHAT_PORT - left alone"
 else
-  "$LLAMA_SERVER" \
+  nohup "$LLAMA_SERVER" \
     -m "$MODELS_DIR/$CHAT_MODEL" \
-    # Bind every interface: a container reaches the host through the Docker
-    # gateway, not through 127.0.0.1.
     --host 0.0.0.0 \
     --port "$CHAT_PORT" \
     --ctx-size "$CONTEXT_SIZE" \
     --threads "$THREADS" \
+    --jinja \
+    --reasoning off \
     --alias local-chat \
-    >"$LOG_DIR/llama-chat.log" 2>&1 &
+    >"$LOG_DIR/llama-chat.log" 2>&1 </dev/null &
+  disown "$!" 2>/dev/null || true
   echo "  chat       pid $!       -> http://localhost:$CHAT_PORT/v1"
   wait_ready "$CHAT_PORT" chat "$LOG_DIR/llama-chat.log" || true
 fi
@@ -103,7 +108,7 @@ fi
 if port_in_use "$EMBEDDING_PORT"; then
   echo "  embeddings already running on port $EMBEDDING_PORT - left alone"
 else
-  "$LLAMA_SERVER" \
+  nohup "$LLAMA_SERVER" \
     -m "$MODELS_DIR/$EMBEDDING_MODEL" \
     --host 0.0.0.0 \
     --port "$EMBEDDING_PORT" \
@@ -111,7 +116,8 @@ else
     --embedding \
     --pooling mean \
     --alias "$EMBEDDING_ALIAS" \
-    >"$LOG_DIR/llama-embeddings.log" 2>&1 &
+    >"$LOG_DIR/llama-embeddings.log" 2>&1 </dev/null &
+  disown "$!" 2>/dev/null || true
   echo "  embeddings pid $!  -> http://localhost:$EMBEDDING_PORT/v1"
   wait_ready "$EMBEDDING_PORT" embeddings "$LOG_DIR/llama-embeddings.log" || true
 fi

@@ -24,7 +24,7 @@
 param(
     [string]$ModelsDir = "$env:USERPROFILE\models",
     [string]$ServerExe = "$env:USERPROFILE\llama.cpp\llama-server.exe",
-    [string]$ChatModel = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    [string]$ChatModel = "qwen3.5-2b-unloop-q5_k_m.gguf",
     # The correctly converted multilingual build: an XLM-R tokenizer, so Tamil,
     # Arabic and Chinese are real tokens instead of one <unk> per character.
     # The same upstream name is also used by a build that cannot read non-Latin
@@ -36,8 +36,10 @@ param(
     [string]$EmbeddingAlias = "multilingual-e5-small-xlmr",
     [int]$ChatPort = 9931,
     [int]$EmbeddingPort = 9932,
-    [int]$Threads = 4,
-    [int]$ContextSize = 16384
+    [int]$Threads = 6,
+    # 8 192 tokens holds our 16 000-character input cap plus the answer, and
+    # keeps the KV cache small enough for the 2B model beside the Docker stack.
+    [int]$ContextSize = 8192
 )
 
 $ErrorActionPreference = 'Stop'
@@ -98,6 +100,66 @@ function Wait-Ready {
     return $false
 }
 
+function Quote-CommandArgument {
+    param([string]$Value)
+    return '"' + ($Value -replace '"', '\"') + '"'
+}
+
+function Start-DetachedProcess {
+    param(
+        [string]$FilePath,
+        [string[]]$ArgumentList,
+        [string]$StdOutFile,
+        [string]$StdErrFile,
+        [string]$WorkingDirectory
+    )
+
+    # Win32_Process.Create starts the process under WmiPrvSE rather than under
+    # PowerShell/this terminal, so closing the terminal does not stop it.
+    # cmd.exe supplies the stdout/stderr file redirection.
+    $pieces = @((Quote-CommandArgument $FilePath))
+    foreach ($arg in $ArgumentList) {
+        $pieces += (Quote-CommandArgument $arg)
+    }
+    $inner = ($pieces -join ' ') + ' > ' + (Quote-CommandArgument $StdOutFile) +
+        ' 2> ' + (Quote-CommandArgument $StdErrFile)
+    $commandLine = 'cmd.exe /d /s /c "' + $inner + '"'
+
+    $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+        CommandLine      = $commandLine
+        CurrentDirectory = $WorkingDirectory
+    }
+    if ($created.ReturnValue -ne 0) {
+        throw "Could not start $FilePath (Win32_Process.Create returned $($created.ReturnValue))"
+    }
+    return [int]$created.ProcessId
+}
+
+function Get-ListeningProcessId {
+    param([int]$Port)
+    $connection = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($null -eq $connection) {
+        return $null
+    }
+    return [int]$connection.OwningProcess
+}
+
+function Get-ChildProcessId {
+    param([int]$ParentId, [string]$Name)
+
+    for ($i = 0; $i -lt 20; $i++) {
+        $child = Get-CimInstance Win32_Process `
+            -Filter "ParentProcessId = $ParentId AND Name = '$Name'" `
+            -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $child) {
+            return [int]$child.ProcessId
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    return $ParentId
+}
+
 $chatArgs = @(
     '-m', $chatModelPath,
     # Bind every interface: a container reaches the host through the Docker
@@ -106,6 +168,12 @@ $chatArgs = @(
     '--port', "$ChatPort",
     '--ctx-size', "$ContextSize",
     '--threads', "$Threads",
+    # Load the GGUF's embedded chat template so the Qwen3.5 template is used.
+    '--jinja',
+    # Qwen3.5 enables thinking in its template by default. Structured JSON
+    # calls must answer directly, or a 2B CPU model spends the whole timeout
+    # generating  thinking tokens.
+    '--reasoning', 'off',
     '--alias', 'local-chat'
 )
 $embeddingArgs = @(
@@ -122,27 +190,43 @@ Write-Host 'Starting the model servers...' -ForegroundColor Cyan
 
 if (Test-Listening -Port $ChatPort) {
     Write-Host "  chat       already running on port $ChatPort - left alone" -ForegroundColor Yellow
+    $chatPid = Get-ListeningProcessId -Port $ChatPort
 } else {
-    $chat = Start-Process -FilePath $ServerExe -ArgumentList $chatArgs -PassThru `
-        -RedirectStandardOutput (Join-Path $logDir 'llama-chat.log') `
-        -RedirectStandardError (Join-Path $logDir 'llama-chat.err.log')
-    Write-Host "  chat       pid $($chat.Id)  -> http://localhost:$ChatPort/v1" -ForegroundColor Green
+    $chatWrapperPid = Start-DetachedProcess `
+        -FilePath $ServerExe `
+        -ArgumentList $chatArgs `
+        -StdOutFile (Join-Path $logDir 'llama-chat.log') `
+        -StdErrFile (Join-Path $logDir 'llama-chat.err.log') `
+        -WorkingDirectory $ModelsDir
+    $chatPid = Get-ChildProcessId -ParentId $chatWrapperPid -Name 'llama-server.exe'
+    Write-Host "  chat       pid $chatPid  -> http://localhost:$ChatPort/v1" -ForegroundColor Green
     $null = Wait-Ready -Port $ChatPort -Label 'chat' -LogFile (Join-Path $logDir 'llama-chat.err.log')
+    if ($null -eq $chatPid -or $chatPid -eq $chatWrapperPid) {
+        $chatPid = Get-ListeningProcessId -Port $ChatPort
+    }
 }
 
 if (Test-Listening -Port $EmbeddingPort) {
     Write-Host "  embeddings already running on port $EmbeddingPort - left alone" -ForegroundColor Yellow
+    $embeddingPid = Get-ListeningProcessId -Port $EmbeddingPort
 } else {
-    $embedding = Start-Process -FilePath $ServerExe -ArgumentList $embeddingArgs -PassThru `
-        -RedirectStandardOutput (Join-Path $logDir 'llama-embeddings.log') `
-        -RedirectStandardError (Join-Path $logDir 'llama-embeddings.err.log')
-    Write-Host "  embeddings pid $($embedding.Id)  -> http://localhost:$EmbeddingPort/v1" -ForegroundColor Green
+    $embeddingWrapperPid = Start-DetachedProcess `
+        -FilePath $ServerExe `
+        -ArgumentList $embeddingArgs `
+        -StdOutFile (Join-Path $logDir 'llama-embeddings.log') `
+        -StdErrFile (Join-Path $logDir 'llama-embeddings.err.log') `
+        -WorkingDirectory $ModelsDir
+    $embeddingPid = Get-ChildProcessId -ParentId $embeddingWrapperPid -Name 'llama-server.exe'
+    Write-Host "  embeddings pid $embeddingPid  -> http://localhost:$EmbeddingPort/v1" -ForegroundColor Green
     $null = Wait-Ready -Port $EmbeddingPort -Label 'embeddings' -LogFile (Join-Path $logDir 'llama-embeddings.err.log')
+    if ($null -eq $embeddingPid -or $embeddingPid -eq $embeddingWrapperPid) {
+        $embeddingPid = Get-ListeningProcessId -Port $EmbeddingPort
+    }
 }
 
 Write-Host ""
-Write-Host "  chat       pid $($chat.Id)  -> http://localhost:$ChatPort/v1" -ForegroundColor Green
-Write-Host "  embeddings pid $($embedding.Id)  -> http://localhost:$EmbeddingPort/v1" -ForegroundColor Green
+Write-Host "  chat       pid $chatPid  -> http://localhost:$ChatPort/v1" -ForegroundColor Green
+Write-Host "  embeddings pid $embeddingPid  -> http://localhost:$EmbeddingPort/v1" -ForegroundColor Green
 Write-Host ""
 Write-Host 'The AI service (inside Docker) reaches them at:'
 Write-Host "  AI_LOCAL_LLM_BASE_URL=http://host.docker.internal:$ChatPort/v1"

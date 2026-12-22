@@ -115,10 +115,10 @@ class Settings(BaseSettings):
     #
     # A 3-page resume is roughly 9 000 characters. The 16 000-character input
     # and 2 500-token answer fit the 8 192-token context of the default
-    # llama.cpp server; the repetition penalty is what stops the small model
-    # from looping on a skills list at temperature 0.
+    # llama.cpp server. A long resume can take several minutes to extract on
+    # CPU, so the local budget is 600 s rather than failing at 300 s mid-answer.
     local_llm_timeout_seconds: int = Field(
-        default=180, validation_alias="AI_LOCAL_LLM_TIMEOUT_SECONDS", gt=0
+        default=600, validation_alias="AI_LOCAL_LLM_TIMEOUT_SECONDS", gt=0
     )
     local_llm_max_input_chars: int = Field(
         default=16_000, validation_alias="AI_LOCAL_LLM_MAX_INPUT_CHARS", gt=0
@@ -126,14 +126,20 @@ class Settings(BaseSettings):
     local_llm_max_tokens: int = Field(
         default=2_500, validation_alias="AI_LOCAL_LLM_MAX_TOKENS", gt=0
     )
+    # The default model is Qwen3.5-2B-Unloop: a 2B model on a CPU needs a
+    # longer call budget than the earlier 0.5B. Its recommended sampling is
+    # temp 0.6, top_p 0.95, top_k 20 and no presence/repetition penalty; the
+    # temperature stays configurable so extraction can remain reproducible.
     local_llm_repeat_penalty: float = Field(
-        default=1.1, validation_alias="AI_LOCAL_LLM_REPEAT_PENALTY", ge=1.0, le=2.0
+        default=1.0, validation_alias="AI_LOCAL_LLM_REPEAT_PENALTY", ge=1.0, le=2.0
     )
     local_llm_repeat_last_n: int = Field(
         default=256, validation_alias="AI_LOCAL_LLM_REPEAT_LAST_N", gt=0
     )
+    local_llm_top_p: float = Field(default=0.95, validation_alias="AI_LOCAL_LLM_TOP_P", ge=0, le=1)
+    local_llm_top_k: int = Field(default=20, validation_alias="AI_LOCAL_LLM_TOP_K", gt=0)
     local_llm_temperature: float = Field(
-        default=0.0, validation_alias="AI_LOCAL_LLM_TEMPERATURE", ge=0, le=2
+        default=0.6, validation_alias="AI_LOCAL_LLM_TEMPERATURE", ge=0, le=2
     )
 
     # ── Object storage (Garage / S3) ───────────────────────────────────────

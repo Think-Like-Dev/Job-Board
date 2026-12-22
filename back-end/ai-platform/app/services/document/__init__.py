@@ -23,7 +23,7 @@ from uuid import UUID
 import pymupdf
 from docx import Document
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import select
+from sqlmodel import delete, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import Settings
@@ -266,12 +266,11 @@ class DocumentStore:
         embeds missing or changed chunks.
         """
         digest = sha256 or hashlib.sha256(ingested.raw_text.encode("utf-8")).hexdigest()
-        existing = await self._find(session, application_id, digest)
+        existing = await self._find(session, application_id, resume_file_id, digest)
         if existing is not None:
             logger.info(
-                "Reusing document %s for application %s (%s)",
+                "Reusing document %s (%s)",
                 existing.id,
-                application_id,
                 digest[:12],
             )
             vectors = await self._ensure_chunks(session, existing, ingested.chunks)
@@ -298,7 +297,7 @@ class DocumentStore:
         except IntegrityError:
             # A concurrent worker stored the same file first.
             await session.rollback()
-            existing = await self._find(session, application_id, digest)
+            existing = await self._find(session, application_id, resume_file_id, digest)
             if existing is None:
                 raise
             vectors = await self._ensure_chunks(session, existing, ingested.chunks)
@@ -321,19 +320,20 @@ class DocumentStore:
         self,
         session: AsyncSession,
         application_id: UUID | None,
+        resume_file_id: UUID | None,
         digest: str,
     ) -> ResumeDocument | None:
-        """The document already stored for this application and file hash."""
-        if application_id is None:
-            return None
-        return (
-            await session.exec(
-                select(ResumeDocument).where(
-                    ResumeDocument.application_id == application_id,
-                    ResumeDocument.sha256 == digest,
-                )
-            )
-        ).first()
+        """The document already stored for this owner and file hash."""
+        statement = select(ResumeDocument).where(ResumeDocument.sha256 == digest)
+        if application_id is not None:
+            statement = statement.where(ResumeDocument.application_id == application_id)
+        else:
+            statement = statement.where(ResumeDocument.application_id.is_(None))
+            if resume_file_id is not None:
+                statement = statement.where(ResumeDocument.resume_file_id == resume_file_id)
+            else:
+                statement = statement.where(ResumeDocument.resume_file_id.is_(None))
+        return (await session.exec(statement)).first()
 
     async def _ensure_chunks(
         self,
@@ -341,9 +341,18 @@ class DocumentStore:
         document: ResumeDocument,
         chunks: list[Chunk],
     ) -> list[list[float]]:
-        """Stores missing chunks and embeds only what has no vector yet."""
-        if not chunks:
+        """Replaces stale chunks and embeds only what has no vector yet."""
+        current_indices = {chunk.index for chunk in chunks}
+        stale = ResumeChunk.document_id == document.id
+        if not current_indices:
+            await session.exec(delete(ResumeChunk).where(stale))
             return []
+        await session.exec(
+            delete(ResumeChunk).where(
+                stale,
+                ~ResumeChunk.chunk_index.in_(current_indices),
+            )
+        )
 
         model = self._embedder.model_name
         existing_rows = (

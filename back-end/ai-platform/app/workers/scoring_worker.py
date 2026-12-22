@@ -43,7 +43,7 @@ from app.services.embedding_service import EmbeddingService
 from app.services.job_service import JobService
 from app.services.orchestrator import LLMOrchestrator
 from app.workers.outbox_relay import OutboxService
-from app.services.scoring.models import DeterministicScore
+from app.services.scoring import DeterministicScore
 from app.services.storage_client import StorageClient
 
 logger = logging.getLogger(__name__)

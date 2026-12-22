@@ -32,15 +32,17 @@ from app.core.exceptions import (
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.ats import CandidateJobMatch, ResumeAnalysis
-from app.schemas.job_match import QualitativeEvaluationSchema
-from app.schemas.resume import EducationEntry, ExperienceEntry, ResumeExtractionSchema
-from app.services.canonical import is_empty_extraction, render_resume_text
+from app.schemas.ats import (
+    EducationEntry,
+    ExperienceEntry,
+    QualitativeEvaluationSchema,
+    ResumeExtractionSchema,
+)
+from app.services.text_utils import is_empty_extraction, render_resume_text
 from app.services.document import DocumentStore, ingest_document
 from app.services.embedding_service import EmbeddingService
-from app.services.evaluation_quality import sanitise_evaluation
-from app.services.extraction_quality import clean_extraction
-from app.services.job_service import JobService
-from app.services.job_spec import build_deterministic_job_spec
+from app.services.text_utils import clean_extraction, sanitise_evaluation
+from app.services.job_service import JobService, build_deterministic_job_spec
 from app.services.match_store import upsert_match
 from app.services.orchestrator import LLMOrchestrator
 from app.services.prompts import (
@@ -48,8 +50,7 @@ from app.services.prompts import (
     RESUME_EXTRACTION_SYSTEM,
     evaluation_user_prompt,
 )
-from app.services.scoring.engine import score_candidate
-from app.services.scoring.models import DeterministicScore
+from app.services.scoring import DeterministicScore, score_candidate
 
 logger = logging.getLogger(__name__)
 

@@ -11,8 +11,8 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.constants import WEIGHTS_VERSION
 from app.models.ats import CandidateJobMatch
-from app.schemas.job_match import QualitativeEvaluationSchema
-from app.services.scoring.models import DeterministicScore
+from app.schemas.ats import QualitativeEvaluationSchema
+from app.services.scoring import DeterministicScore
 
 _CENT = Decimal("0.01")
 

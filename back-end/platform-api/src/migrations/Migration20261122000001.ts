@@ -6,27 +6,11 @@ import { Migration } from '@mikro-orm/migrations';
  * `failure_reason` carried a human sentence the API had to string-match to
  * tell "the document needs a review" from a generic failure. The AI service
  * now sends an explicit code, and the reason stays readable for the recruiter.
- * Existing failed rows are backfilled from the sentence the old AI service
- * wrote.
  */
 export class Migration20261122000001 extends Migration {
   override up(): void {
     this.addSql(
       `ALTER TABLE "application_ai_scores" ADD COLUMN IF NOT EXISTS "failure_code" text NULL;`,
-    );
-
-    this.addSql(
-      `UPDATE "application_ai_scores"
-          SET "failure_code" = 'needs_review'
-        WHERE "status" = 'FAILED'
-          AND "failure_reason" = 'the document needs a manual review'
-          AND "failure_code" IS NULL;`,
-    );
-    this.addSql(
-      `UPDATE "application_ai_scores"
-          SET "failure_code" = 'scoring_failed'
-        WHERE "status" = 'FAILED'
-          AND "failure_code" IS NULL;`,
     );
 
     this.addSql(`

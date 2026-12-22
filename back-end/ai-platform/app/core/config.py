@@ -67,8 +67,8 @@ class Settings(BaseSettings):
     # ── Embedding model (swappable) ────────────────────────────────────────
     # The model and its vector size are configuration, never constants baked
     # into the schema. Changing the size also needs an Alembic migration
-    # (ALTER COLUMN ... TYPE vector(N) + rebuild the HNSW index) and a re-embed
-    # via `app/scripts/convert_embeddings.py`.
+    # (ALTER COLUMN ... TYPE vector(N) + rebuild the HNSW index). Vectors are
+    # cached per model name, so a new name is embedded on demand.
     #
     # `multilingual-e5-small` covers 100 languages and is 384-dimensional — the
     # same size as the schema — so a job description in one language and a

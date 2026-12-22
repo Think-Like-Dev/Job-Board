@@ -60,7 +60,7 @@ class EmbeddingService:
         )
         if not text:
             return None
-        vector = await self.embed(text)
+        vector = await self.embed_passage(text)
         self._session.add(
             ResumeEmbedding(
                 resume_analysis_id=resume_id,
@@ -89,7 +89,7 @@ class EmbeddingService:
             if existing is not None:
                 return existing
 
-        vector = await self.embed(job.summary or str(job.extracted_data))
+        vector = await self.embed_query(job.summary or str(job.extracted_data))
         if job_id is None:
             return vector
 
@@ -109,10 +109,6 @@ class EmbeddingService:
                 raise
             return cached
         return vector
-
-    async def embed(self, text: str) -> list[float]:
-        """Embeds a text with no prefix."""
-        return await self._embed(text, prefix="")
 
     async def embed_query(self, text: str) -> list[float]:
         """Embeds a job description.

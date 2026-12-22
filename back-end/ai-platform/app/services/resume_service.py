@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from dataclasses import dataclass
 from uuid import UUID
@@ -15,10 +16,10 @@ from app.core.constants import EXTRACTION_VERSION
 from app.core.exceptions import UnreadableDocument
 from app.models.ats import ResumeAnalysis
 from app.schemas.resume import ResumeExtractionSchema
+from app.services.document import ingest_document
+from app.services.orchestrator import LLMOrchestrator
 from app.services.canonical import render_resume_text
 from app.services.extraction_quality import clean_extraction
-from app.services.orchestrator import LLMOrchestrator
-from app.services.parser import DocumentParser
 from app.services.prompts import RESUME_EXTRACTION_SYSTEM
 
 
@@ -35,12 +36,10 @@ class ResumeService:
     def __init__(
         self,
         session: AsyncSession,
-        parser: DocumentParser,
         orchestrator: LLMOrchestrator,
         settings: Settings,
     ) -> None:
         self._session = session
-        self._parser = parser
         self._orchestrator = orchestrator
         self._settings = settings
 
@@ -55,23 +54,25 @@ class ResumeService:
         if cached is not None:
             return await self._with_file_id(cached, resume_file_id)
 
-        # Close the read transaction so the slow parser/LLM calls hold no pooled DB connection.
+        # Close the read transaction so the slow ingest/LLM calls hold no pooled DB connection.
         await self._session.rollback()
 
-        document = await self._parser.extract(filename, content)
-        if len(document.text) < self._settings.min_resume_text_chars:
+        document = await asyncio.to_thread(ingest_document, filename, content, self._settings)
+        if len(document.raw_text) < self._settings.min_resume_text_chars:
             raise UnreadableDocument(
                 "The resume has too little extractable text; "
                 "the profile snapshot fallback is required"
             )
 
-        extracted = clean_extraction(await self.extract_from_text(document.text), document.text)
+        extracted = clean_extraction(
+            await self.extract_from_text(document.raw_text), document.raw_text
+        )
         record = ResumeAnalysis(
             resume_file_id=resume_file_id,
             source_filename=filename,
             sha256=sha256,
             extraction_version=EXTRACTION_VERSION,
-            raw_text=document.text[: self._settings.max_text_chars],
+            raw_text=document.raw_text[: self._settings.max_text_chars],
             extracted_data=extracted.model_dump(mode="json"),
             canonical_text=render_resume_text(extracted),
             summary=extracted.executive_summary,
@@ -90,7 +91,7 @@ class ResumeService:
         await self._session.refresh(record)
         return ParsedResume(
             sha256=sha256,
-            raw_text=document.text,
+            raw_text=document.raw_text,
             extracted=extracted,
             cached=False,
             record=record,

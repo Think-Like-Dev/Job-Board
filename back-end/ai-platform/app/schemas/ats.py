@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.resume import ResumeExtractionSchema
 from app.schemas.scoring import ComponentScores
@@ -37,3 +39,41 @@ class EvaluateMatchResponse(BaseModel):
     risks: list[str]
     interview_questions: list[str]
     knockout_reason: str | None = None
+
+
+class StoredChunkResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    chunk_index: int
+    section: str
+    text: str
+    approx_tokens: int
+    model: str
+    embedding: list[float] | None = None
+
+
+class StoredDocumentResponse(BaseModel):
+    id: UUID
+    resume_file_id: UUID | None = None
+    application_id: UUID | None = None
+    sha256: str
+    filename: str | None = None
+    suffix: str
+    method: str
+    page_count: int
+    quality: dict[str, Any]
+    status: str
+    created_at: datetime
+    chunks: list[StoredChunkResponse] = Field(default_factory=list)
+
+
+class ExtractionReviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    document_id: UUID
+    application_id: UUID | None = None
+    reason: str
+    status: str
+    created_at: datetime
+    resolved_at: datetime | None = None

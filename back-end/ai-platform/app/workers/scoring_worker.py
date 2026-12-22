@@ -37,9 +37,7 @@ from app.core.rabbitmq import (
 )
 from app.core.security import CredentialCipher, get_cipher
 from app.db import async_session_factory
-from app.graphs.nodes import GraphDependencies
-from app.graphs.resume_scoring_graph import build_resume_scoring_graph
-from app.graphs.state import ScoringState
+from app.graphs import GraphDependencies, ScoringState, build_resume_scoring_graph
 from app.schemas.messaging import ApplicationCancelledEvent, ApplicationSubmittedEvent
 from app.services.embedding_service import EmbeddingService
 from app.services.job_service import JobService

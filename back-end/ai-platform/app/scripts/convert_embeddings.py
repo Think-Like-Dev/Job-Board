@@ -67,7 +67,7 @@ async def convert_resumes(session, embedder: EmbeddingService) -> int:
             logger.warning("Resume analysis %s has no text; skipped", analysis.id)
             continue
 
-        vector = await embedder.embed(text)
+        vector = await embedder.embed_passage(text)
 
         # Replace the vectors of this analysis whatever model produced them.
         await session.exec(
@@ -100,7 +100,7 @@ async def convert_jobs(session, embedder: EmbeddingService) -> int:
             logger.warning("Job analysis %s has no text; skipped", analysis.id)
             continue
 
-        vector = await embedder.embed(text)
+        vector = await embedder.embed_query(text)
 
         await session.exec(delete(JobEmbedding).where(JobEmbedding.job_id == analysis.job_id))
         session.add(

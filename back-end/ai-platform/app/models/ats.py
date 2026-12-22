@@ -10,12 +10,15 @@ from uuid import UUID
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Column,
+    DateTime,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -171,3 +174,46 @@ class CandidateJobMatch(SQLModel, table=True):
     )
     knockout_reason: str | None = Field(sa_column=Column(Text, nullable=True))
     created_at: datetime = Field(sa_column=created_at_column())
+
+
+class CancelledApplication(SQLModel, table=True):
+    """Applications the AI service must not score (or must stop scoring).
+
+    The core API cannot be read from this service, so a withdrawal or a
+    rejection travels over the broker and is recorded here. The scoring
+    consumer checks this table before it starts a run and again before it
+    publishes a result.
+    """
+
+    __tablename__ = "cancelled_applications"
+
+    application_id: UUID = Field(sa_column=Column(PG_UUID(as_uuid=True), primary_key=True))
+    reason: str | None = Field(sa_column=Column(Text, nullable=True))
+    created_at: datetime = Field(sa_column=created_at_column())
+
+
+def _timestamp(nullable: bool) -> Column:
+    return Column(
+        DateTime(timezone=True),
+        nullable=nullable,
+        server_default=func.now(),
+    )
+
+
+class OutboxEvent(SQLModel, table=True):
+    """The AI service's own outbox, written in the match transaction."""
+
+    __tablename__ = "event_outbox"
+
+    id: UUID = Field(sa_column=uuid_pk())
+    aggregate_type: str = Field(sa_column=Column(String(100), nullable=False))
+    aggregate_id: UUID = Field(sa_column=Column(PG_UUID(as_uuid=True), nullable=False, index=True))
+    event_type: str = Field(sa_column=Column(String(100), nullable=False))
+    routing_key: str = Field(sa_column=Column(String(100), nullable=False))
+    payload: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
+    status: str = Field(sa_column=Column(String(20), nullable=False, server_default="PENDING"))
+    attempts: int = Field(sa_column=Column(Integer, nullable=False, server_default="0"))
+    last_error: str | None = Field(sa_column=Column(Text, nullable=True))
+    next_attempt_at: datetime = Field(sa_column=_timestamp(nullable=False))
+    published_at: datetime | None = Field(sa_column=_timestamp(nullable=True))
+    created_at: datetime = Field(sa_column=_timestamp(nullable=False))

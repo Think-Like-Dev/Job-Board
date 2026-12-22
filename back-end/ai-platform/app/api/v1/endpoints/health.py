@@ -3,7 +3,7 @@ from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import get_settings
-from app.db.session import get_session
+from app.db import get_session
 
 router = APIRouter()
 

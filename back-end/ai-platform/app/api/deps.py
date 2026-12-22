@@ -9,7 +9,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.security import CredentialCipher, get_cipher
-from app.db.session import get_session
+from app.db import get_session
 from app.services.embedding_service import EmbeddingService
 from app.services.job_service import JobService
 from app.services.matching_service import MatchingService

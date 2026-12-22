@@ -1,15 +1,27 @@
 from __future__ import annotations
 
+from datetime import datetime
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.api.deps import require_internal_token
-from app.db.session import get_session
+from app.db import get_session
 from app.models.llm_config import AIModel, AIModelFailure, AIProvider
-from app.schemas.system import ModelFailureRead
 
 router = APIRouter(prefix="/system", dependencies=[Depends(require_internal_token)])
+
+
+class ModelFailureRead(BaseModel):
+    id: UUID
+    provider_code: str | None = None
+    model_name: str | None = None
+    error_type: str
+    error_message: str
+    created_at: datetime
 
 
 @router.get(

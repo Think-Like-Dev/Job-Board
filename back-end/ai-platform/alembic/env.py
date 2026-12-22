@@ -8,7 +8,10 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import get_settings
-from app.db.base import SQLModel
+
+# `app.models` imports every table module; its `SQLModel.metadata` is the
+# single Alembic entry point, including CancelledApplication and OutboxEvent.
+from app.models import SQLModel
 
 config = context.config
 if config.config_file_name is not None:

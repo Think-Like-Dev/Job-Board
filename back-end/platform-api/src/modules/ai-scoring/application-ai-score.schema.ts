@@ -23,8 +23,6 @@ export interface ApplicationAiScore {
   status: AiScoreStatus;
   /** The score, 0 to 100. PostgreSQL decimal hydrates as a string. */
   score?: string | null;
-  /** Which set of weights produced the score, so old scores stay readable. */
-  weightsVersion?: string | null;
   /** The score broken down per component (role, skills, semantic, ...). */
   componentScores?: Record<string, number> | null;
   matchingSkills?: string[] | null;
@@ -82,7 +80,6 @@ export const ApplicationAiScoreSchema = new EntitySchema<ApplicationAiScore>({
       default: AiScoreStatus.PENDING,
     },
     score: { type: 'decimal', precision: 5, scale: 2, nullable: true },
-    weightsVersion: { type: 'string', nullable: true },
     componentScores: { type: 'json', columnType: 'jsonb', nullable: true },
     matchingSkills: { type: 'json', columnType: 'jsonb', nullable: true },
     missingSkills: { type: 'json', columnType: 'jsonb', nullable: true },

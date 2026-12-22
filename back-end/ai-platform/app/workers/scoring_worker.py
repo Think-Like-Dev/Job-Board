@@ -25,7 +25,6 @@ from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import Settings, get_settings
-from app.core.constants import WEIGHTS_VERSION
 from app.core.exceptions import ConfigurationError
 from app.core.rabbitmq import (
     APPLICATION_CANCELLED,
@@ -42,9 +41,9 @@ from app.schemas.messaging import ApplicationCancelledEvent, ApplicationSubmitte
 from app.services.embedding_service import EmbeddingService
 from app.services.job_service import JobService
 from app.services.orchestrator import LLMOrchestrator
-from app.workers.outbox_relay import OutboxService
 from app.services.scoring import DeterministicScore
 from app.services.storage_client import StorageClient
+from app.workers.outbox_relay import OutboxService
 
 logger = logging.getLogger(__name__)
 
@@ -297,7 +296,6 @@ class ScoringWorker:
                 "jobId": str(event.jobId),
                 "matchId": str(match_id),
                 "score": float(deterministic.score),
-                "weightsVersion": WEIGHTS_VERSION,
                 "componentScores": deterministic.components.model_dump(),
                 "matchingSkills": list(deterministic.matching_skills),
                 "missingSkills": list(deterministic.missing_skills),

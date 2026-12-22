@@ -12,12 +12,10 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import Settings
-from app.core.constants import EXTRACTION_VERSION
 from app.models.ats import JobAnalysis
 from app.schemas.ats import JobSpec, SeniorityLevel
 from app.services.orchestrator import LLMOrchestrator
 from app.services.prompts import JOB_ANALYSIS_SYSTEM
-
 
 _LEVEL_TOKENS: dict[str, int] = {
     "intern": 0,
@@ -40,6 +38,7 @@ _LEVEL_TO_SENIORITY: dict[int, SeniorityLevel] = {
 }
 
 _YEARS_PATTERN = re.compile(r"(\d+(?:\.\d+)?)")
+
 
 def infer_seniority(title: str, years: float | None = None) -> SeniorityLevel:
     """Reads the seniority out of a job title, falling back to its years.
@@ -66,6 +65,7 @@ def infer_seniority(title: str, years: float | None = None) -> SeniorityLevel:
         return SeniorityLevel.JUNIOR
     return SeniorityLevel.UNKNOWN
 
+
 def parse_min_years(value: str | None) -> float:
     """Reads the minimum years of experience out of free text.
 
@@ -80,6 +80,7 @@ def parse_min_years(value: str | None) -> float:
         return float(match.group(1))
     except ValueError:
         return 0.0
+
 
 def build_deterministic_job_spec(
     *,
@@ -197,7 +198,6 @@ class JobService:
         record = JobAnalysis(
             job_id=job_id,
             content_hash=content_hash,
-            extraction_version=EXTRACTION_VERSION,
             extracted_data=spec.model_dump(mode="json"),
             summary=spec.summary,
         )
@@ -245,7 +245,6 @@ class JobService:
         record = JobAnalysis(
             job_id=job_id,
             content_hash=content_hash,
-            extraction_version=EXTRACTION_VERSION,
             extracted_data=spec.model_dump(mode="json"),
             summary=spec.summary,
         )
@@ -274,9 +273,6 @@ class JobService:
     async def _find(self, content_hash: str) -> JobAnalysis | None:
         return (
             await self._session.exec(
-                select(JobAnalysis).where(
-                    JobAnalysis.content_hash == content_hash,
-                    JobAnalysis.extraction_version == EXTRACTION_VERSION,
-                )
+                select(JobAnalysis).where(JobAnalysis.content_hash == content_hash)
             )
         ).first()

@@ -12,14 +12,13 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import Settings
-from app.core.constants import EXTRACTION_VERSION
 from app.core.exceptions import UnreadableDocument
 from app.models.ats import ResumeAnalysis
 from app.schemas.ats import ResumeExtractionSchema
 from app.services.document import ingest_document
 from app.services.orchestrator import LLMOrchestrator
-from app.services.text_utils import clean_extraction, render_resume_text
 from app.services.prompts import RESUME_EXTRACTION_SYSTEM
+from app.services.text_utils import clean_extraction, render_resume_text
 
 
 @dataclass(frozen=True)
@@ -70,7 +69,6 @@ class ResumeService:
             resume_file_id=resume_file_id,
             source_filename=filename,
             sha256=sha256,
-            extraction_version=EXTRACTION_VERSION,
             raw_text=document.raw_text[: self._settings.max_text_chars],
             extracted_data=extracted.model_dump(mode="json"),
             canonical_text=render_resume_text(extracted),
@@ -123,10 +121,5 @@ class ResumeService:
 
     async def _find_by_hash(self, sha256: str) -> ResumeAnalysis | None:
         return (
-            await self._session.exec(
-                select(ResumeAnalysis).where(
-                    ResumeAnalysis.sha256 == sha256,
-                    ResumeAnalysis.extraction_version == EXTRACTION_VERSION,
-                )
-            )
+            await self._session.exec(select(ResumeAnalysis).where(ResumeAnalysis.sha256 == sha256))
         ).first()

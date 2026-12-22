@@ -5,7 +5,9 @@ from urllib.parse import quote_plus
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.core.constants import EMBEDDING_DIM
+# Default embedding size. The live value is configuration (`AI_EMBEDDING_DIM`);
+# this is the fallback and the number the Alembic migrations are written against.
+EMBEDDING_DIM = 384
 
 
 def _db(name: str) -> AliasChoices:

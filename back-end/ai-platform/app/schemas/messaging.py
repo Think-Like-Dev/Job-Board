@@ -71,7 +71,6 @@ class ScoringCompletedEvent(EventEnvelope):
     jobId: UUID
     matchId: UUID
     score: float
-    weightsVersion: str = ""
     componentScores: dict[str, float] = Field(default_factory=dict)
     matchingSkills: list[str] = Field(default_factory=list)
     missingSkills: list[str] = Field(default_factory=list)

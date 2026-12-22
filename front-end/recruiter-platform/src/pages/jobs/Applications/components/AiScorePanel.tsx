@@ -124,13 +124,6 @@ export function AiScorePanel({ assessment }: AiScorePanelProps) {
               ? t("job.applications.drawer.ai.scored")
               : t("job.applications.drawer.ai.scoreOnly")}
           </Badge>
-          {assessment.weightsVersion ? (
-            <p className="text-xs text-muted-foreground">
-              {t("job.applications.drawer.ai.weights", {
-                version: assessment.weightsVersion,
-              })}
-            </p>
-          ) : null}
         </div>
       </div>
 

@@ -56,16 +56,15 @@ export class AiScoringProjectionService {
     await em.getConnection().execute(
       `INSERT INTO "application_ai_scores"
             ("id", "application_id", "candidate_id", "job_id", "status",
-             "score", "weights_version", "component_scores", "matching_skills",
+             "score", "component_scores", "matching_skills",
              "missing_skills", "ai_summary", "strengths", "risks",
              "interview_questions", "knockout_reason", "failure_reason",
              "failure_message", "event_id", "scored_at", "created_at", "updated_at")
-       VALUES (gen_random_uuid(), ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL,
+       VALUES (gen_random_uuid(), ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL,
                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, now(), now())
        ON CONFLICT ("application_id") DO UPDATE SET
              "status" = EXCLUDED."status",
              "score" = NULL,
-             "weights_version" = NULL,
              "component_scores" = NULL,
              "matching_skills" = NULL,
              "missing_skills" = NULL,
@@ -96,17 +95,16 @@ export class AiScoringProjectionService {
     await this.em.getConnection().execute(
       `INSERT INTO "application_ai_scores"
             ("id", "application_id", "candidate_id", "job_id", "status",
-             "score", "weights_version", "component_scores", "matching_skills",
+             "score", "component_scores", "matching_skills",
              "missing_skills", "ai_summary", "strengths", "risks",
              "interview_questions", "knockout_reason", "failure_reason",
              "failure_message", "event_id", "scored_at", "created_at", "updated_at")
-       VALUES (gen_random_uuid(), ?, ?, ?, ?, ?, ?, CAST(? AS jsonb),
+       VALUES (gen_random_uuid(), ?, ?, ?, ?, ?, CAST(? AS jsonb),
                CAST(? AS jsonb), CAST(? AS jsonb), ?, CAST(? AS jsonb),
                CAST(? AS jsonb), CAST(? AS jsonb), ?, NULL, NULL, ?, ?, now(), now())
        ON CONFLICT ("application_id") DO UPDATE SET
              "status" = EXCLUDED."status",
              "score" = EXCLUDED."score",
-             "weights_version" = EXCLUDED."weights_version",
              "component_scores" = EXCLUDED."component_scores",
              "matching_skills" = EXCLUDED."matching_skills",
              "missing_skills" = EXCLUDED."missing_skills",
@@ -129,7 +127,6 @@ export class AiScoringProjectionService {
         message.jobId,
         status,
         message.score,
-        message.weightsVersion ?? null,
         JSON.stringify(message.componentScores ?? {}),
         JSON.stringify(message.matchingSkills ?? []),
         JSON.stringify(message.missingSkills ?? []),
@@ -151,12 +148,12 @@ export class AiScoringProjectionService {
     await this.em.getConnection().execute(
       `INSERT INTO "application_ai_scores"
             ("id", "application_id", "candidate_id", "job_id", "status",
-             "score", "weights_version", "component_scores", "matching_skills",
+             "score", "component_scores", "matching_skills",
              "missing_skills", "ai_summary", "strengths", "risks",
              "interview_questions", "knockout_reason", "failure_reason",
              "failure_code", "failure_message", "event_id", "scored_at",
              "created_at", "updated_at")
-       VALUES (gen_random_uuid(), ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL,
+       VALUES (gen_random_uuid(), ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL,
                NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, now(), now())
        ON CONFLICT ("application_id") DO UPDATE SET
              "status" = EXCLUDED."status",

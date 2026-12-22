@@ -7,7 +7,6 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from app.core.constants import WEIGHTS_VERSION
 from app.schemas.ats import (
     ComponentScores,
     EducationEntry,
@@ -444,4 +443,4 @@ def score_candidate(
     )
 
 
-__all__ = ["WEIGHTS", "WEIGHTS_VERSION", "DeterministicScore", "score_candidate"]
+__all__ = ["WEIGHTS", "DeterministicScore", "score_candidate"]

@@ -24,7 +24,6 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import Settings
-from app.core.constants import EXTRACTION_VERSION, WEIGHTS_VERSION
 from app.core.exceptions import (
     AllProvidersExhausted,
     NoActiveProvider,
@@ -162,12 +161,7 @@ async def _stored_analysis(session: AsyncSession, sha256: str | None) -> ResumeA
     if not sha256:
         return None
     return (
-        await session.exec(
-            select(ResumeAnalysis).where(
-                ResumeAnalysis.sha256 == sha256,
-                ResumeAnalysis.extraction_version == EXTRACTION_VERSION,
-            )
-        )
+        await session.exec(select(ResumeAnalysis).where(ResumeAnalysis.sha256 == sha256))
     ).first()
 
 
@@ -198,7 +192,6 @@ async def _stored_evaluation(
             select(CandidateJobMatch).where(
                 CandidateJobMatch.application_id == application_id,
                 CandidateJobMatch.resume_analysis_id == resume_analysis_id,
-                CandidateJobMatch.weights_version == WEIGHTS_VERSION,
             )
         )
     ).first()
@@ -320,19 +313,13 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
             state.resume_sha256 or hashlib.sha256(state.resume_text.encode("utf-8")).hexdigest()
         )
         record = (
-            await deps.session.exec(
-                select(ResumeAnalysis).where(
-                    ResumeAnalysis.sha256 == sha256,
-                    ResumeAnalysis.extraction_version == EXTRACTION_VERSION,
-                )
-            )
+            await deps.session.exec(select(ResumeAnalysis).where(ResumeAnalysis.sha256 == sha256))
         ).first()
         if record is None:
             record = ResumeAnalysis(
                 resume_file_id=state.resume_file_id,
                 source_filename=state.resume_filename,
                 sha256=sha256,
-                extraction_version=EXTRACTION_VERSION,
                 raw_text=state.resume_text[: deps.settings.max_text_chars],
                 extracted_data=state.extracted.model_dump(mode="json"),
                 canonical_text=render_resume_text(state.extracted),
@@ -346,10 +333,7 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
                 await deps.session.rollback()
                 record = (
                     await deps.session.exec(
-                        select(ResumeAnalysis).where(
-                            ResumeAnalysis.sha256 == sha256,
-                            ResumeAnalysis.extraction_version == EXTRACTION_VERSION,
-                        )
+                        select(ResumeAnalysis).where(ResumeAnalysis.sha256 == sha256)
                     )
                 ).first()
                 if record is None:

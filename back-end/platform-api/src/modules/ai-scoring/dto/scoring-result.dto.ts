@@ -70,11 +70,6 @@ export class ScoringCompletedMessageDto extends ScoringEventEnvelopeDto {
   @Max(100)
   score!: number;
 
-  @ApiPropertyOptional()
-  @IsString()
-  @IsOptional()
-  weightsVersion?: string;
-
   @ApiPropertyOptional({
     type: 'object',
     additionalProperties: { type: 'number' },

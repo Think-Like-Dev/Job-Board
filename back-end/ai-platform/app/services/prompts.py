@@ -55,7 +55,22 @@ each in the matching list and not in the summary. Never repeat a field name, a s
 error message or a list of requirements as prose. Write a sentence a recruiter would say to a
 colleague. Write all narrative text in the requested output language, whatever language the
 resume and job description use; keep quoted evidence and requirement names as they appear in
-the source."""
+the source.
+
+In every narrative field, never mention or infer age, birth date, graduation year as an age
+signal, gender, marital or family status, pregnancy, nationality, race, ethnicity, religion,
+caste, disability, sexual orientation or other protected characteristics. Never state more
+years of experience than the dated roles in the resume support, and state a number of years
+only when the resume itself states it."""
+
+
+EVALUATION_REPAIR_SYSTEM = """You repair missing requirement checks for one candidate/job pair.
+Return one check in must_have_checks for every requirement in missing_must_have and one check
+in nice_to_have_checks for every requirement in missing_nice_to_have. Copy each requirement
+text exactly as given. Do not return any other requirement or any narrative. Set matched to
+true only when the resume shows clear evidence, and copy a short exact quote from resume_text
+that contains the requirement wording into evidence; otherwise set matched to false and leave
+evidence empty. Never invent or paraphrase a quote."""
 
 
 def evaluation_user_prompt(
@@ -75,6 +90,28 @@ def evaluation_user_prompt(
         "output_language": output_language,
         "resume": resume.model_dump(mode="json"),
         "job_requirements": spec.model_dump(mode="json"),
+        "resume_text": "",
+    }
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    remaining = max(0, max_chars - len(encoded))
+    payload["resume_text"] = (resume_text or "")[:remaining]
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))[:max_chars]
+
+
+def evaluation_repair_user_prompt(
+    resume: ResumeExtractionSchema,
+    spec: JobSpec,
+    resume_text: str,
+    missing_must_have: list[str],
+    missing_nice_to_have: list[str],
+    max_chars: int,
+) -> str:
+    """The missing requirement names plus the same grounded resume evidence."""
+    payload = {
+        "resume": resume.model_dump(mode="json"),
+        "job_requirements": spec.model_dump(mode="json"),
+        "missing_must_have": missing_must_have,
+        "missing_nice_to_have": missing_nice_to_have,
         "resume_text": "",
     }
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))

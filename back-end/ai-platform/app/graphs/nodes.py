@@ -40,7 +40,7 @@ from app.schemas.ats import (
 )
 from app.services.document import DocumentStore, ingest_document
 from app.services.embedding_service import EmbeddingService
-from app.services.evaluation import finalise_assessment
+from app.services.evaluation import evaluation_narrative_is_safe, finalise_assessment
 from app.services.job_service import JobService, build_deterministic_job_spec
 from app.services.matching_service import upsert_match
 from app.services.orchestrator import LLMOrchestrator
@@ -49,11 +49,12 @@ from app.services.prompts import (
     RESUME_EXTRACTION_SYSTEM,
     evaluation_user_prompt,
 )
-from app.services.scoring import score_candidate
+from app.services.scoring import missing_requirement_checks, score_candidate
 from app.services.text_utils import (
     clean_extraction,
     is_empty_extraction,
     render_resume_text,
+    sanitise_evaluation,
 )
 
 logger = logging.getLogger(__name__)
@@ -179,8 +180,17 @@ async def _stored_evaluation(
     session: AsyncSession,
     application_id: UUID | None,
     resume_analysis_id: UUID | None,
+    *,
+    spec: JobSpec,
+    extracted: ResumeExtractionSchema,
+    resume_text: str,
 ) -> FitAssessmentSchema | None:
-    """The narrative already stored for this application and resume."""
+    """The narrative and fit checks already stored for this application.
+
+    A usable assessment is reused so a re-review cannot flip `SCORED` to
+    `SCORE_ONLY` (or the reverse). One with missing requirement checks or
+    unsafe narrative is re-run instead of replaying the bad output.
+    """
     if application_id is None or resume_analysis_id is None:
         return None
     record = (
@@ -193,11 +203,35 @@ async def _stored_evaluation(
     ).first()
     if record is None or not record.qualitative:
         return None
+    if not any(
+        key in record.qualitative for key in ("must_have_checks", "nice_to_have_checks", "ratings")
+    ):
+        return None
     try:
         evaluation = FitAssessmentSchema.model_validate(record.qualitative)
     except Exception:
         return None
-    return evaluation if _has_assessment(evaluation) else None
+    must_missing, nice_missing = missing_requirement_checks(
+        spec.must_have_skills,
+        spec.nice_to_have_skills,
+        evaluation,
+    )
+    if must_missing or nice_missing:
+        return None
+    if not evaluation_narrative_is_safe(
+        evaluation,
+        resume=extracted,
+        resume_text=resume_text,
+    ):
+        return None
+    evaluation = sanitise_evaluation(
+        evaluation,
+        resume=extracted,
+        resume_text=resume_text,
+    )
+    if not _has_assessment(evaluation):
+        return None
+    return evaluation
 
 
 def _has_assessment(evaluation: FitAssessmentSchema) -> bool:
@@ -256,23 +290,32 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
     async def llm_extraction(state: ScoringState) -> dict[str, Any]:
         stored = await _stored_analysis(deps.session, state.resume_sha256)
         if stored is not None:
-            # The same file was extracted before: reuse it. A re-review must
-            # not depend on whether the model succeeds this time.
+            stored_extracted = ResumeExtractionSchema.model_validate(stored.extracted_data)
+            extracted = clean_extraction(stored_extracted, state.resume_text)
+            if not is_empty_extraction(extracted):
+                # The same file was extracted before: reuse it. A re-review must
+                # not depend on whether the model succeeds this time.
+                logger.info(
+                    "Reusing stored resume analysis %s for %s",
+                    stored.id,
+                    (state.resume_filename or state.resume_sha256 or "")[:60],
+                )
+                if not stored.canonical_text or extracted != stored_extracted:
+                    # Backfill the rendering, and persist the clean-up so the next
+                    # run and the embeddings see the same data.
+                    stored.extracted_data = extracted.model_dump(mode="json")
+                    stored.canonical_text = render_resume_text(extracted)
+                    stored.summary = extracted.executive_summary
+                    await deps.session.commit()
+                return {"extracted": extracted, "resume_analysis_id": stored.id}
+            # An empty extraction is not a cache entry: a previous run stored
+            # it because the model timed out or produced nothing usable. Try
+            # again on a re-review instead of replaying the empty result.
             logger.info(
-                "Reusing stored resume analysis %s for %s",
+                "Stored resume analysis %s for %s is empty; extracting again",
                 stored.id,
                 (state.resume_filename or state.resume_sha256 or "")[:60],
             )
-            stored_extracted = ResumeExtractionSchema.model_validate(stored.extracted_data)
-            extracted = clean_extraction(stored_extracted, state.resume_text)
-            if not stored.canonical_text or extracted != stored_extracted:
-                # Backfill the rendering, and persist the clean-up so the next
-                # run and the embeddings see the same data.
-                stored.extracted_data = extracted.model_dump(mode="json")
-                stored.canonical_text = render_resume_text(extracted)
-                stored.summary = extracted.executive_summary
-                await deps.session.commit()
-            return {"extracted": extracted, "resume_analysis_id": stored.id}
 
         if not state.llm_available and state.profile_snapshot:
             # No language model: the profile snapshot is the structured
@@ -283,6 +326,8 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
                     state.resume_text,
                 )
             }
+        # Do not hold a pooled connection during the slow model call.
+        await deps.session.rollback()
         try:
             extracted = await deps.orchestrator.structured_output(
                 ResumeExtractionSchema,
@@ -342,6 +387,19 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
                 if record is None:
                     raise
             else:
+                await deps.session.refresh(record)
+        elif not needs_review:
+            # The row was stored empty by a failed run; replace it with the
+            # usable extraction so a later re-review reuses the good data.
+            previous = ResumeExtractionSchema.model_validate(record.extracted_data)
+            if is_empty_extraction(previous):
+                record.resume_file_id = state.resume_file_id or record.resume_file_id
+                record.source_filename = state.resume_filename or record.source_filename
+                record.raw_text = state.resume_text[: deps.settings.max_text_chars]
+                record.extracted_data = state.extracted.model_dump(mode="json")
+                record.canonical_text = render_resume_text(state.extracted)
+                record.summary = state.extracted.executive_summary
+                await deps.session.commit()
                 await deps.session.refresh(record)
         return {
             "resume_analysis_id": record.id,
@@ -415,13 +473,26 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
             deps.session,
             state.application_id,
             state.resume_analysis_id,
+            spec=state.job_spec,
+            extracted=state.extracted,
+            resume_text=state.resume_text,
         )
         if cached is not None:
             logger.info("Reusing the stored evaluation for application %s", state.application_id)
-            return {"qualitative": finalise_assessment(cached)}
+            qualitative = await finalise_assessment(
+                deps.orchestrator,
+                state.extracted,
+                state.job_spec,
+                state.resume_text,
+                cached,
+                max_chars=max_chars,
+                repair=False,
+            )
+            return {"qualitative": qualitative}
 
         # No pooled connection should be held during the LLM call.
         await deps.session.rollback()
+        model_unavailable = False
         try:
             qualitative = await deps.orchestrator.structured_output(
                 FitAssessmentSchema,
@@ -438,7 +509,17 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
             # The date-based and semantic parts still produce a score; the
             # run is reported as "score only" instead of "scored".
             qualitative = FitAssessmentSchema()
-        return {"qualitative": finalise_assessment(qualitative)}
+            model_unavailable = True
+        qualitative = await finalise_assessment(
+            deps.orchestrator,
+            state.extracted,
+            state.job_spec,
+            state.resume_text,
+            qualitative,
+            max_chars=max_chars,
+            repair=not model_unavailable,
+        )
+        return {"qualitative": qualitative}
 
     async def persist_match(state: ScoringState) -> dict[str, Any]:
         if (

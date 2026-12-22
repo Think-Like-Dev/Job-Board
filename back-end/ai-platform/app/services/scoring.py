@@ -17,6 +17,8 @@ from app.schemas.ats import (
     SeniorityLevel,
 )
 
+
+@dataclass(frozen=True)
 class DeterministicScore:
     score: float
     components: ComponentScores
@@ -42,6 +44,7 @@ _ALIASES = {
 
 _COMPOUND = {"c++": "cpp", "c#": "csharp", ".net": "dotnet"}
 
+
 def _normalise(value: str) -> str:
     text = value.lower().strip()
     for token, replacement in _COMPOUND.items():
@@ -53,13 +56,16 @@ def _normalise(value: str) -> str:
     normalised = " ".join(text.split())
     return _ALIASES.get(normalised, normalised)
 
+
 def skill_tokens(value: str) -> set[str]:
     return set(_normalise(value).split())
+
 
 def contains_skill(text: str, skill: str) -> bool:
     """True when every word of ``skill`` appears in ``text``."""
     wanted = skill_tokens(skill)
     return bool(wanted) and wanted <= skill_tokens(text)
+
 
 def score_skills(
     candidate_skills: list[str],
@@ -95,6 +101,7 @@ _FRESHNESS_DAYS = 730
 
 _FRESHNESS_PENALTY = 0.85
 
+
 def parse_month(value: str | None) -> date | None:
     if not value:
         return None
@@ -106,6 +113,7 @@ def parse_month(value: str | None) -> date | None:
             continue
     return None
 
+
 def _intervals(entries: list[ExperienceEntry], today: date) -> list[tuple[date, date]]:
     intervals: list[tuple[date, date]] = []
     for entry in entries:
@@ -116,6 +124,7 @@ def _intervals(entries: list[ExperienceEntry], today: date) -> list[tuple[date, 
         if end >= start:
             intervals.append((start, end))
     return sorted(intervals)
+
 
 def merged_months(entries: list[ExperienceEntry], today: date) -> float:
     intervals = _intervals(entries, today)
@@ -132,6 +141,7 @@ def merged_months(entries: list[ExperienceEntry], today: date) -> float:
             current_start, current_end = start, end
     total_days += (current_end - current_start).days
     return total_days / 30.4375
+
 
 def score_experience(
     entries: list[ExperienceEntry],
@@ -166,6 +176,7 @@ def cosine_similarity(left: list[float], right: list[float]) -> float:
     if left_norm == 0 or right_norm == 0:
         return 0.0
     return dot / (left_norm * right_norm)
+
 
 def score_semantic(
     candidate_vectors: list[list[float]],
@@ -230,10 +241,12 @@ _DEGREE_RANKS = (
     ("high school", 1),
 )
 
+
 def _tokens(value: str) -> set[str]:
     return {
         token for token in re.findall(r"[a-z0-9+#.]+", value.lower()) if token not in _STOPWORDS
     }
+
 
 _TITLE_REPLACEMENTS = (
     ("front end", "frontend"),
@@ -246,11 +259,13 @@ _TITLE_REPLACEMENTS = (
     ("artificial intelligence", "ai"),
 )
 
+
 def _title_tokens(value: str) -> set[str]:
     lowered = (value or "").lower()
     for old, new in _TITLE_REPLACEMENTS:
         lowered = lowered.replace(old, new)
     return _tokens(lowered)
+
 
 def _infer_level(title: str) -> int | None:
     tokens = _title_tokens(title)
@@ -258,6 +273,7 @@ def _infer_level(title: str) -> int | None:
         if token in tokens:
             return level
     return None
+
 
 def _level_from_years(years: float) -> int | None:
     if years >= 8:
@@ -269,6 +285,7 @@ def _level_from_years(years: float) -> int | None:
     if years >= 1:
         return 1
     return None
+
 
 def score_role(
     entries: list[ExperienceEntry],
@@ -305,6 +322,7 @@ def score_role(
     level_score = 100.0 if difference == 0 else 60.0 if difference == 1 else 25.0
     return 0.5 * title_score + 0.5 * level_score
 
+
 def score_projects(entries: list[ExperienceEntry], spec: JobSpec) -> float:
     if not spec.must_have_skills:
         return 0.0
@@ -312,12 +330,14 @@ def score_projects(entries: list[ExperienceEntry], spec: JobSpec) -> float:
     hits = sum(1 for skill in spec.must_have_skills if contains_skill(text, skill))
     return hits / len(spec.must_have_skills) * 100.0
 
+
 def score_certifications(certifications: list[str], spec: JobSpec) -> float:
     if not spec.required_certifications:
         return 0.0
     text = " | ".join(certifications)
     hits = sum(1 for cert in spec.required_certifications if contains_skill(text, cert))
     return hits / len(spec.required_certifications) * 100.0
+
 
 def _degree_rank(value: str | None) -> int | None:
     if not value:
@@ -328,6 +348,7 @@ def _degree_rank(value: str | None) -> int | None:
             return rank
     return None
 
+
 def score_education(education: list[EducationEntry], spec: JobSpec) -> float:
     required = _degree_rank(spec.required_education)
     if required is None:
@@ -337,10 +358,12 @@ def score_education(education: list[EducationEntry], spec: JobSpec) -> float:
         return 0.0
     return 100.0 if candidate >= required else candidate / required * 100.0
 
+
 def evaluate_knockout(_: ResumeExtractionSchema, __: JobSpec) -> str | None:
     # shortcut: the profile has no work-authorization/location-willingness fields yet,
     # so K stays 1. Revisit when the core profile carries them.
     return None
+
 
 def _applicable_components(spec: JobSpec, has_vectors: bool) -> dict[str, bool]:
     """Components the JD actually asks about; the rest are excluded from scoring."""
@@ -353,6 +376,7 @@ def _applicable_components(spec: JobSpec, has_vectors: bool) -> dict[str, bool]:
         "certifications": bool(spec.required_certifications),
         "education": bool(spec.required_education),
     }
+
 
 def score_candidate(
     resume: ResumeExtractionSchema,
@@ -418,5 +442,6 @@ def score_candidate(
         missing_skills=missing_skills,
         knockout_reason=knockout_reason,
     )
+
 
 __all__ = ["WEIGHTS", "WEIGHTS_VERSION", "DeterministicScore", "score_candidate"]

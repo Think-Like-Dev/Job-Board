@@ -8,7 +8,7 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import get_settings
-from app.db.base import SQLModel
+from app.models import SQLModel
 
 config = context.config
 if config.config_file_name is not None:

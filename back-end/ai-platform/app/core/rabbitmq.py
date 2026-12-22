@@ -16,16 +16,28 @@ from aio_pika import DeliveryMode, ExchangeType, Message
 from aio_pika.abc import AbstractChannel, AbstractExchange, AbstractQueue
 
 from app.core.config import Settings, get_settings
-from app.core.messaging import (
-    AI_SCORING_QUEUE,
-    AI_SCORING_RETRY_QUEUE,
-    APPLICATION_SUBMITTED,
-    APPLICATION_SUBMITTED_RETRY,
-    DEAD_LETTER_EXCHANGE,
-    DEAD_LETTER_QUEUE,
-    EVENTS_EXCHANGE,
-    SCORING_RETRY_DELAY_MS,
-)
+
+# Exchanges.
+EVENTS_EXCHANGE = "ats.events"
+DEAD_LETTER_EXCHANGE = "ats.dlx"
+
+# Queues.
+AI_SCORING_QUEUE = "ai.resume.scoring"
+AI_SCORING_RETRY_QUEUE = "ai.resume.scoring.retry"
+DEAD_LETTER_QUEUE = "ats.dlq"
+
+# Routing keys.
+APPLICATION_SUBMITTED = "application.submitted"
+APPLICATION_CANCELLED = "application.cancelled"
+APPLICATION_SUBMITTED_RETRY = "application.submitted.retry"
+SCORING_COMPLETED = "scoring.completed"
+SCORING_FAILED = "scoring.failed"
+
+# Retry policy for a failed scoring run: how many times the message is
+# redelivered from the retry queue before it is dead-lettered, and how long it
+# waits in between. The names and values are the contract with the core API.
+SCORING_MAX_ATTEMPTS = 3
+SCORING_RETRY_DELAY_MS = 30_000
 
 logger = logging.getLogger(__name__)
 

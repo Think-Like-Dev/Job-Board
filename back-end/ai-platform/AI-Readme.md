@@ -36,14 +36,18 @@ All routes except health require `X-Internal-Token: $AI_INTERNAL_TOKEN`.
 | `POST` | `/api/v1/providers/credentials` | Store an encrypted provider key |
 | `PATCH` | `/api/v1/providers/credentials/{id}/toggle` | Enable/disable a key |
 | `POST` | `/api/v1/ats/resumes/parse` | Parse a PDF/DOCX, cached by SHA-256 |
-| `POST` | `/api/v1/ats/matches/evaluate` | Deterministic score + LLM assessment |
+| `POST` | `/api/v1/ats/matches/evaluate` | Requirement checks + deterministic score |
 | `GET` | `/api/v1/system/failures` | Recent provider/model failures |
 
 Resume extraction is cached by SHA-256 and JD analysis by a content hash of
-the description, title, skills and experience requirement. The numeric score is
-deterministic Python. Semantic similarity needs an embedding provider; without
-one, the remaining components are re-weighted and the match still returns
-(with `semantic = 0`).
+the description, title, skills and experience requirement. The fit assessment
+is model-judged: the model checks each requirement with a quoted piece of
+evidence and rates the semantic components, then Python verifies every quote
+against the resume text, computes experience from dates and semantic
+similarity from embeddings, and aggregates the seven score components. Without
+an embedding provider the semantic component is excluded and the remaining
+weights are renormalised; without a language model the run still returns a
+score from the profile snapshot and grounded requirements.
 
 `POST /api/v1/ats/resumes/parse` accepts an optional `resume_file_id` form
 field. Provider fallback runs within `AI_MAX_FALLBACK_SECONDS` and stops
@@ -276,10 +280,11 @@ concerned, and the pieces are independent:
   with the XLM-R tokenizer** (see *Embedding model files*). A BERT-tokenizer
   conversion embeds every non-Latin script to the same vector, which looks
   fine in the database and means nothing.
-- **Matching skills.** Exact and alias matching compares strings, so a Tamil
-  `பைதான்` does not equal `Python`. The cross-language fallback — embedding the
-  unmatched skill names and accepting a measured threshold — is the remaining
-  gap; until it lands, the skills component of such an application is 0.
+- **Matching requirements.** The chat model checks each job requirement
+  against the resume text and quotes its supporting evidence, so a Tamil
+  resume can satisfy an English job when the model finds the matching passage
+  in any language. Code accepts a match only when the quoted evidence occurs
+  in the resume text; everything else counts as missing.
 
 ### Changing the embedding model
 

@@ -337,3 +337,15 @@ class FitAssessmentSchema(QualitativeEvaluationSchema):
                 return {}
             return parsed if isinstance(parsed, dict) else {}
         return value
+
+
+class RequirementChecksSchema(BaseModel):
+    """The repair pass returns checks only, one per missing requirement."""
+
+    must_have_checks: list[RequirementCheck] = Field(default_factory=list)
+    nice_to_have_checks: list[RequirementCheck] = Field(default_factory=list)
+
+    @field_validator("must_have_checks", "nice_to_have_checks", mode="before")
+    @classmethod
+    def _coerce_checks(cls, value: object) -> object:
+        return _coerce_checks(value)

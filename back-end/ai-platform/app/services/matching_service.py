@@ -119,6 +119,7 @@ class MatchingService:
         # No pooled connection should be held during the LLM call.
         await self._session.rollback()
         max_chars = self._prompt_char_limit()
+        model_unavailable = False
         try:
             assessment = await self._orchestrator.structured_output(
                 FitAssessmentSchema,
@@ -132,7 +133,16 @@ class MatchingService:
             )
         except NoActiveProvider, AllProvidersExhausted:
             assessment = FitAssessmentSchema()
-        qualitative = finalise_assessment(assessment)
+            model_unavailable = True
+        qualitative = await finalise_assessment(
+            self._orchestrator,
+            extracted,
+            spec,
+            resume_text,
+            assessment,
+            max_chars=max_chars,
+            repair=not model_unavailable,
+        )
         deterministic = score_candidate(
             extracted,
             spec,

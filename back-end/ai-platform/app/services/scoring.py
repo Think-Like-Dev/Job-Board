@@ -21,6 +21,7 @@ from app.schemas.ats import (
 )
 from app.services.text_utils import (
     evidence_is_grounded,
+    grounded_evidence,
     is_grounded,
     merged_experience_months,
     normalise_text,
@@ -76,6 +77,68 @@ def _model_match_is_supported(
     )
 
 
+def _direct_requirement_match(requirement: str, resume_text: str) -> bool:
+    """Direct phrase fallback; an empty resume cannot ground a requirement."""
+    return bool(normalise_text(resume_text)) and is_grounded(requirement, resume_text)
+
+
+def missing_requirement_checks(
+    must_have: list[str],
+    nice_to_have: list[str],
+    assessment: FitAssessmentSchema,
+) -> tuple[list[str], list[str]]:
+    """Requirements that have no check item at all in the model's answer."""
+    must_keys = {normalise_text(check.requirement) for check in assessment.must_have_checks}
+    nice_keys = {normalise_text(check.requirement) for check in assessment.nice_to_have_checks}
+    must_missing = [
+        requirement
+        for requirement in _unique(must_have)
+        if normalise_text(requirement) not in must_keys
+    ]
+    nice_missing = [
+        requirement
+        for requirement in _unique(nice_to_have)
+        if normalise_text(requirement) not in nice_keys
+    ]
+    return must_missing, nice_missing
+
+
+def reconcile_requirement_checks(
+    requirements: list[str],
+    checks: list[RequirementCheck],
+    resume_text: str,
+) -> list[RequirementCheck]:
+    """Returns exactly one grounded check per requirement, in requirement order.
+
+    The model's grounded, supporting quote is kept. Otherwise a reviewer's
+    requirement is matched deterministically when the resume itself contains
+    that phrase; extra or paraphrased check items are dropped.
+    """
+    by_requirement = _checks_by_requirement(checks)
+    reconciled: list[RequirementCheck] = []
+    for requirement in _unique(requirements):
+        check = by_requirement.get(normalise_text(requirement))
+        if _model_match_is_supported(requirement, check, resume_text):
+            reconciled.append(
+                RequirementCheck(
+                    requirement=requirement,
+                    matched=True,
+                    evidence=check.evidence,
+                )
+            )
+        elif _direct_requirement_match(requirement, resume_text):
+            reconciled.append(
+                RequirementCheck(
+                    requirement=requirement,
+                    matched=True,
+                    evidence=grounded_evidence(requirement, resume_text) or requirement,
+                )
+            )
+        else:
+            reconciled.append(RequirementCheck(requirement=requirement, matched=False, evidence=""))
+    return reconciled
+
+
 def validate_requirement_checks(
     requirements: list[str],
     checks: list[RequirementCheck],
@@ -88,7 +151,7 @@ def validate_requirement_checks(
     for requirement in _unique(requirements):
         check = by_requirement.get(normalise_text(requirement))
         grounded = _model_match_is_supported(requirement, check, resume_text) or (
-            bool(normalise_text(resume_text)) and is_grounded(requirement, resume_text)
+            _direct_requirement_match(requirement, resume_text)
         )
         (matched if grounded else missing).append(requirement)
     return matched, missing
@@ -98,12 +161,11 @@ def _fallback_checks(
     requirements: list[str],
     resume_text: str,
 ) -> tuple[list[str], list[str]]:
-    """Degraded check used only when no usable assessment is available."""
-    source = normalise_text(resume_text)
+    """Degraded check used when no usable assessment is available."""
     matched: list[str] = []
     missing: list[str] = []
     for requirement in _unique(requirements):
-        if source and is_grounded(requirement, resume_text):
+        if _direct_requirement_match(requirement, resume_text):
             matched.append(requirement)
         else:
             missing.append(requirement)
@@ -152,14 +214,10 @@ def score_requirements(
         nice_matched, _ = _fallback_checks(nice_to_have, resume_text)
     else:
         must_matched, must_missing = validate_requirement_checks(
-            must_have,
-            assessment.must_have_checks,
-            resume_text,
+            must_have, assessment.must_have_checks, resume_text
         )
         nice_matched, _ = validate_requirement_checks(
-            nice_to_have,
-            assessment.nice_to_have_checks,
-            resume_text,
+            nice_to_have, assessment.nice_to_have_checks, resume_text
         )
 
     must_score = len(must_matched) / len(must_have) * 100.0 if must_have else 0.0

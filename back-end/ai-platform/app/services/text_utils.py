@@ -462,27 +462,171 @@ _ERROR_MARKERS = (
 _WORDS = re.compile(r"\w+", re.UNICODE)
 _BULLET = re.compile(r"^(?:[-*•]|\d+[.)])\s+")
 
+# Protected-characteristic language must never appear in recruiter-facing
+# model narrative, even if the model inferred it from dates or personal data.
+_PROTECTED_PATTERNS = (
+    re.compile(r"\bage\b", re.IGNORECASE),
+    re.compile(r"\b(?:date of birth|dob|birth date|birthday|born in)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:young|younger|too young|older worker|elderly|senior citizen)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:marital status|married|unmarried|divorced|spouse|pregnan\w*|"
+        r"maternity|paternity|parental status|family planning)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:gender|sex|male|female|woman|women|man|men)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:race|racial|ethnicity|ethnic|nationality|national origin|"
+        r"country of origin)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:religion|religious|religious belief|caste|tribe|skin colou?r)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:disabilit\w*|disabled|handicap\w*|medical condition|"
+        r"health condition|mental health|chronic illness|hiv)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:sexual orientation|lgbt\w*|gay|lesbian|bisexual|transgender)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:political affiliation|union member)\b", re.IGNORECASE),
+)
+
+# A model may compress a dated employment history into a claimed number of
+# years. Claims beyond the dated roles (plus rounding headroom) are dropped
+# unless the candidate's own resume states that same number of years.
+_YEARS_CLAIM = re.compile(
+    r"(?<![\d.])(\d+(?:\.\d+)?)\s*(?:\+|plus)?(?:\s*-\s*|\s*)"
+    r"(?:years?|yrs?)\b",
+    re.IGNORECASE,
+)
+_EXPERIENCE_CONTEXT_AFTER = re.compile(
+    r"\b(?:of\s+)?(?:[a-z-]+\s+){0,4}(?:experience|exp|work|working|building|"
+    r"developing|engineering|software|development|industry|professional|"
+    r"hands-on|background|career)\b",
+    re.IGNORECASE,
+)
+_EXPERIENCE_CONTEXT_BEFORE = re.compile(
+    r"\b(?:experience|over|more than|at least|with|proven)\b[^.\n]{0,30}$",
+    re.IGNORECASE,
+)
+_REQUIREMENT_CONTEXT = re.compile(
+    r"\b(?:required|requirement|minimum|min requirement|expected|asks?|expects?|"
+    r"prefers?|role requires?|job requires?|position requires?)\b",
+    re.IGNORECASE,
+)
+_EXPERIENCE_TOLERANCE_YEARS = 0.75
+
 
 def sanitise_evaluation[EvaluationT: QualitativeEvaluationSchema](
     evaluation: EvaluationT,
+    *,
+    resume: ResumeExtractionSchema | None = None,
+    resume_text: str = "",
+    today: date | None = None,
 ) -> EvaluationT:
-    """Drops junk prose and junk bullets, keeping only readable text."""
+    """Drops junk, protected-characteristic and hallucinated-experience prose."""
+    actual_years: float | None = None
+    if resume is not None:
+        actual_years = merged_experience_months(resume.experience, today) / 12.0
+
     return evaluation.model_copy(
         update={
-            "fit_analysis": _clean_narrative(evaluation.fit_analysis),
-            "strengths": _clean_items(evaluation.strengths),
-            "risks": _clean_items(evaluation.risks),
-            "interview_questions": _clean_items(evaluation.interview_questions),
+            "fit_analysis": _clean_narrative(
+                evaluation.fit_analysis,
+                actual_years=actual_years,
+                resume_text=resume_text,
+            ),
+            "strengths": _clean_items(
+                evaluation.strengths,
+                actual_years=actual_years,
+                resume_text=resume_text,
+            ),
+            "risks": _clean_items(
+                evaluation.risks,
+                actual_years=actual_years,
+                resume_text=resume_text,
+            ),
+            "interview_questions": _clean_items(
+                evaluation.interview_questions,
+                actual_years=actual_years,
+                resume_text=resume_text,
+            ),
         }
     )
 
 
-def _clean_narrative(value: str) -> str:
+def _narrative_allowed(
+    text: str,
+    *,
+    actual_years: float | None,
+    resume_text: str,
+) -> bool:
+    if any(pattern.search(text) for pattern in _PROTECTED_PATTERNS):
+        return False
+    return not _unsupported_experience_claim(
+        text,
+        actual_years=actual_years,
+        resume_text=resume_text,
+    )
+
+
+def _unsupported_experience_claim(
+    text: str,
+    *,
+    actual_years: float | None,
+    resume_text: str,
+) -> bool:
+    if actual_years is None:
+        return False
+    source_claims = {
+        round(float(match.group(1)), 2) for match in _YEARS_CLAIM.finditer(resume_text or "")
+    }
+    for match in _YEARS_CLAIM.finditer(text):
+        before = text[max(0, match.start() - 50) : match.start()]
+        after = text[match.end() : match.end() + 70]
+        if _REQUIREMENT_CONTEXT.search(before) or _REQUIREMENT_CONTEXT.search(after):
+            continue
+        if not (
+            _EXPERIENCE_CONTEXT_AFTER.search(after) or _EXPERIENCE_CONTEXT_BEFORE.search(before)
+        ):
+            continue
+        claimed = float(match.group(1))
+        if claimed <= actual_years + _EXPERIENCE_TOLERANCE_YEARS:
+            continue
+        if round(claimed, 2) in source_claims:
+            continue
+        return True
+    return False
+
+
+def _clean_narrative(
+    value: str,
+    *,
+    actual_years: float | None = None,
+    resume_text: str = "",
+) -> str:
     lines: list[str] = []
     for raw_line in value.splitlines():
         line = raw_line.strip()
-        if line and not _is_junk(line):
-            lines.append(line)
+        if not line or _is_junk(line):
+            continue
+        if not _narrative_allowed(
+            line,
+            actual_years=actual_years,
+            resume_text=resume_text,
+        ):
+            continue
+        lines.append(line)
     text = "\n".join(lines).strip()
     if not text:
         return ""
@@ -493,12 +637,23 @@ def _clean_narrative(value: str) -> str:
     return text
 
 
-def _clean_items(values: list[str]) -> list[str]:
+def _clean_items(
+    values: list[str],
+    *,
+    actual_years: float | None = None,
+    resume_text: str = "",
+) -> list[str]:
     cleaned: list[str] = []
     seen: set[str] = set()
     for value in values:
         text = _BULLET.sub("", value).strip()
         if not (5 <= len(text) <= 200) or _is_junk(text):
+            continue
+        if not _narrative_allowed(
+            text,
+            actual_years=actual_years,
+            resume_text=resume_text,
+        ):
             continue
         key = text.casefold()
         if key in seen:

@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { ApplicationStatus, JobStatus } from '@common/constants/enums';
+import { todayIsoDate } from '@common/utils/date';
 import type { Job } from '@modules/jobs/job.schema';
 
 /**
@@ -30,7 +31,7 @@ export function assertJobAcceptsApplications(job: Job): void {
     throw new ConflictException('This job is not accepting applications');
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIsoDate();
   if (job.lastApplicationDate && job.lastApplicationDate < today) {
     throw new ConflictException(
       'The application window for this job has closed',

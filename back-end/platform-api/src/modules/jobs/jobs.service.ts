@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { GenericCrudService } from '@common/factory/generic-crud.service';
 import { IPaginatedResult } from '@common/interfaces/paginated-result.interface';
+import { todayIsoDate } from '@common/utils/date';
 import {
   CompensationType,
   EmploymentType,
@@ -205,7 +206,7 @@ export class JobsService extends GenericCrudService<Job> {
     const where: FilterQuery<Job> = { id, deletedAt: null };
     if (options.publicOnly) {
       where.status = JobStatus.PUBLISHED;
-      where.lastApplicationDate = { $gte: this.todayIsoDate() };
+      where.lastApplicationDate = { $gte: todayIsoDate() };
     }
 
     const job = await this.repository.findOne(where);
@@ -228,7 +229,7 @@ export class JobsService extends GenericCrudService<Job> {
       id: { $in: ids },
       deletedAt: null,
       status: JobStatus.PUBLISHED,
-      lastApplicationDate: { $gte: this.todayIsoDate() },
+      lastApplicationDate: { $gte: todayIsoDate() },
     });
   }
 
@@ -254,7 +255,7 @@ export class JobsService extends GenericCrudService<Job> {
     if (options.publicOnly) {
       // Candidates only see published jobs whose closing date has not passed.
       where.status = JobStatus.PUBLISHED;
-      where.lastApplicationDate = { $gte: this.todayIsoDate() };
+      where.lastApplicationDate = { $gte: todayIsoDate() };
     } else {
       if (query.status) {
         where.status = query.status;
@@ -356,7 +357,7 @@ export class JobsService extends GenericCrudService<Job> {
     const expired = await repository.find({
       status: JobStatus.PUBLISHED,
       deletedAt: null,
-      lastApplicationDate: { $lt: this.todayIsoDate() },
+      lastApplicationDate: { $lt: todayIsoDate() },
     });
 
     if (!expired.length) {
@@ -489,10 +490,6 @@ export class JobsService extends GenericCrudService<Job> {
         : null;
     }
     return null;
-  }
-
-  private todayIsoDate(): string {
-    return new Date().toISOString().slice(0, 10);
   }
 
   private generateCode(): string {

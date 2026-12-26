@@ -21,7 +21,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { toPaginationResponse } from '@common/utils/pagination';
+import { paginatedResponse, successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { PERMISSIONS } from '@modules/rbac/permissions';
@@ -61,12 +61,12 @@ export class RecruiterCandidatesController {
   ): Promise<CandidateListResponseDto> {
     const result = await this.listService.list(query);
 
-    return {
-      success: true,
-      message: 'Candidates fetched successfully',
-      data: result.data,
-      pagination: toPaginationResponse(query, result.meta),
-    };
+    return paginatedResponse(
+      'Candidates fetched successfully',
+      result.data,
+      query,
+      result.meta,
+    );
   }
 
   @Post()
@@ -142,11 +142,7 @@ export class RecruiterCandidatesController {
       req.session,
     );
 
-    return {
-      success: true,
-      message: 'Candidate created successfully',
-      data,
-    };
+    return successResponse('Candidate created successfully', data);
   }
 
   @Delete(':id')
@@ -172,12 +168,12 @@ export class RecruiterCandidatesController {
   ): Promise<CandidateJobApplicationListResponseDto> {
     const result = await this.applications.listCandidateApplications(id, query);
 
-    return {
-      success: true,
-      message: 'Candidate applications fetched successfully',
-      data: result.data,
-      pagination: toPaginationResponse(query, result.meta),
-    };
+    return paginatedResponse(
+      'Candidate applications fetched successfully',
+      result.data,
+      query,
+      result.meta,
+    );
   }
 
   @Get(':id')
@@ -189,10 +185,6 @@ export class RecruiterCandidatesController {
   ): Promise<CandidateDetailResponseDto> {
     const data = await this.detailService.get(id);
 
-    return {
-      success: true,
-      message: 'Candidate fetched successfully',
-      data,
-    };
+    return successResponse('Candidate fetched successfully', data);
   }
 }

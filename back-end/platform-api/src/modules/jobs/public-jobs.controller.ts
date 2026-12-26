@@ -5,7 +5,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { toPaginationResponse } from '@common/utils/pagination';
+import { paginatedResponse, successResponse } from '@common/utils/response';
 import { JobsService } from './jobs.service';
 import { ListJobsQueryDto } from './list-jobs-query.dto';
 import { toPublicJobDetailDto, toPublicJobSummaryDto } from './job.presenter';
@@ -34,12 +34,12 @@ export class PublicJobsController {
       publicOnly: true,
     });
 
-    return {
-      success: true,
-      message: 'Jobs fetched successfully',
-      data: result.data.map(toPublicJobSummaryDto),
-      pagination: toPaginationResponse(query, result.meta),
-    };
+    return paginatedResponse(
+      'Jobs fetched successfully',
+      result.data.map(toPublicJobSummaryDto),
+      query,
+      result.meta,
+    );
   }
 
   @Get(':id')
@@ -53,10 +53,9 @@ export class PublicJobsController {
       publicOnly: true,
     });
 
-    return {
-      success: true,
-      message: 'Job fetched successfully',
-      data: toPublicJobDetailDto(job),
-    };
+    return successResponse(
+      'Job fetched successfully',
+      toPublicJobDetailDto(job),
+    );
   }
 }

@@ -21,7 +21,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiJobNotFound } from '@common/decorators/api-responses.decorator';
-import { toPaginationResponse } from '@common/utils/pagination';
+import { paginatedResponse, successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { CreateJobDto, UpdateJobDto, UpdateJobStatusDto } from './job.dto';
@@ -55,12 +55,12 @@ export class JobsController {
       result.data.map((job) => job.id),
     );
 
-    return {
-      success: true,
-      message: 'Jobs fetched successfully',
-      data: result.data.map((job) => toJobSummaryDto(job, stats.get(job.id))),
-      pagination: toPaginationResponse(query, result.meta),
-    };
+    return paginatedResponse(
+      'Jobs fetched successfully',
+      result.data.map((job) => toJobSummaryDto(job, stats.get(job.id))),
+      query,
+      result.meta,
+    );
   }
 
   @Get(':id/archive-preview')
@@ -74,11 +74,7 @@ export class JobsController {
   ): Promise<JobArchivePreviewResponseDto> {
     const preview = await this.jobsService.getArchivePreview(id);
 
-    return {
-      success: true,
-      message: 'Archive preview fetched successfully',
-      data: preview,
-    };
+    return successResponse('Archive preview fetched successfully', preview);
   }
 
   @Get(':id')
@@ -91,11 +87,10 @@ export class JobsController {
     const job = await this.jobsService.findJobById(id);
     const stats = await this.jobsService.getApplicationStats([job.id]);
 
-    return {
-      success: true,
-      message: 'Job fetched successfully',
-      data: toJobDetailDto(job, stats.get(job.id)),
-    };
+    return successResponse(
+      'Job fetched successfully',
+      toJobDetailDto(job, stats.get(job.id)),
+    );
   }
 
   @Post()
@@ -114,11 +109,7 @@ export class JobsController {
   ): Promise<JobResponseDto> {
     const job = await this.jobsService.createJob(dto, req.session.principalId);
 
-    return {
-      success: true,
-      message: 'Job created successfully',
-      data: toJobSummaryDto(job),
-    };
+    return successResponse('Job created successfully', toJobSummaryDto(job));
   }
 
   @Put(':id')
@@ -141,11 +132,7 @@ export class JobsController {
       req.session.principalId,
     );
 
-    return {
-      success: true,
-      message: 'Job updated successfully',
-      data: toJobDetailDto(job),
-    };
+    return successResponse('Job updated successfully', toJobDetailDto(job));
   }
 
   @Patch(':id/status')
@@ -173,17 +160,13 @@ export class JobsController {
       req.session.principalId,
     );
 
-    return {
-      success: true,
-      message: 'Job status updated successfully',
-      data: {
-        id: job.id,
-        status: job.status,
-        updatedAt: job.updatedAt?.toISOString() ?? new Date().toISOString(),
-        publishedAt: job.publishedAt?.toISOString(),
-        archivedAt: job.archivedAt?.toISOString(),
-      },
-    };
+    return successResponse('Job status updated successfully', {
+      id: job.id,
+      status: job.status,
+      updatedAt: job.updatedAt?.toISOString() ?? new Date().toISOString(),
+      publishedAt: job.publishedAt?.toISOString(),
+      archivedAt: job.archivedAt?.toISOString(),
+    });
   }
 
   @Delete(':id')
@@ -203,13 +186,9 @@ export class JobsController {
       req.session.principalId,
     );
 
-    return {
-      success: true,
-      message: 'Job deleted successfully',
-      data: {
-        id: job.id,
-        deletedAt: job.deletedAt?.toISOString() ?? new Date().toISOString(),
-      },
-    };
+    return successResponse('Job deleted successfully', {
+      id: job.id,
+      deletedAt: job.deletedAt?.toISOString() ?? new Date().toISOString(),
+    });
   }
 }

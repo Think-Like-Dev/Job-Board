@@ -16,6 +16,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiJobNotFound } from '@common/decorators/api-responses.decorator';
+import { successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { toPublicJobSummaryDto } from '@modules/jobs/job.presenter';
@@ -40,11 +41,10 @@ export class BookmarksController {
   ): Promise<BookmarkListResponseDto> {
     const jobs = await this.bookmarksService.list(req.session.principalId);
 
-    return {
-      success: true,
-      message: 'Bookmarks fetched successfully',
-      data: jobs.map(toPublicJobSummaryDto),
-    };
+    return successResponse(
+      'Bookmarks fetched successfully',
+      jobs.map(toPublicJobSummaryDto),
+    );
   }
 
   @Post(':jobId')
@@ -59,11 +59,7 @@ export class BookmarksController {
   ): Promise<BookmarkResponseDto> {
     await this.bookmarksService.add(req.session.principalId, jobId);
 
-    return {
-      success: true,
-      message: 'Job saved',
-      data: { jobId, isBookmarked: true },
-    };
+    return successResponse('Job saved', { jobId, isBookmarked: true });
   }
 
   @Delete(':jobId')
@@ -76,10 +72,9 @@ export class BookmarksController {
   ): Promise<BookmarkResponseDto> {
     await this.bookmarksService.remove(req.session.principalId, jobId);
 
-    return {
-      success: true,
-      message: 'Job removed from saved jobs',
-      data: { jobId, isBookmarked: false },
-    };
+    return successResponse('Job removed from saved jobs', {
+      jobId,
+      isBookmarked: false,
+    });
   }
 }

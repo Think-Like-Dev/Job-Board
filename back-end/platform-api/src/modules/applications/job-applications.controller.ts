@@ -23,7 +23,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiJobNotFound } from '@common/decorators/api-responses.decorator';
-import { toPaginationResponse } from '@common/utils/pagination';
+import { paginatedResponse, successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { MAX_APPLICATION_UPLOAD_BYTES } from '@modules/files/file-validation';
@@ -99,14 +99,11 @@ export class JobApplicationsController {
       req.session,
     );
 
-    return {
-      success: true,
-      message:
-        dto.isDraft === true
-          ? 'Application saved as draft'
-          : 'Application submitted successfully',
-      data: application,
-    };
+    const message =
+      dto.isDraft === true
+        ? 'Application saved as draft'
+        : 'Application submitted successfully';
+    return successResponse(message, application);
   }
 
   @Get(':jobId/applications')
@@ -126,11 +123,11 @@ export class JobApplicationsController {
       query,
     );
 
-    return {
-      success: true,
-      message: 'Applications fetched successfully',
-      data: result.data,
-      pagination: toPaginationResponse(query, result.meta),
-    };
+    return paginatedResponse(
+      'Applications fetched successfully',
+      result.data,
+      query,
+      result.meta,
+    );
   }
 }

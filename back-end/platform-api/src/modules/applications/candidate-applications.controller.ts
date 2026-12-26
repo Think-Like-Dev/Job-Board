@@ -19,7 +19,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiApplicationNotFound } from '@common/decorators/api-responses.decorator';
-import { toPaginationResponse } from '@common/utils/pagination';
+import { paginatedResponse, successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { ApplicationsService } from './applications.service';
@@ -51,12 +51,12 @@ export class CandidateApplicationsController {
       req.session.principalId,
     );
 
-    return {
-      success: true,
-      message: 'Applications fetched successfully',
-      data: result.data,
-      pagination: toPaginationResponse(query, result.meta),
-    };
+    return paginatedResponse(
+      'Applications fetched successfully',
+      result.data,
+      query,
+      result.meta,
+    );
   }
 
   @Get('my/:id')
@@ -74,11 +74,7 @@ export class CandidateApplicationsController {
       req.session.principalId,
     );
 
-    return {
-      success: true,
-      message: 'Application fetched successfully',
-      data: application,
-    };
+    return successResponse('Application fetched successfully', application);
   }
 
   @Post(':id/withdraw')
@@ -100,11 +96,7 @@ export class CandidateApplicationsController {
       req.session.principalId,
     );
 
-    return {
-      success: true,
-      message: 'Application withdrawn successfully',
-      data: application,
-    };
+    return successResponse('Application withdrawn successfully', application);
   }
 
   @Delete(':id')
@@ -119,10 +111,6 @@ export class CandidateApplicationsController {
   ): Promise<DeleteApplicationResponseDto> {
     await this.applicationsService.deleteDraft(id, req.session.principalId);
 
-    return {
-      success: true,
-      message: 'Draft application deleted successfully',
-      data: { id },
-    };
+    return successResponse('Draft application deleted successfully', { id });
   }
 }

@@ -28,7 +28,7 @@ from app.core.security import CredentialCipher, get_cipher
 from app.db import async_session_factory
 from app.models.ats import JobAnalysis, JobEmbedding, ResumeAnalysis, ResumeEmbedding
 from app.models.documents import ResumeChunk
-from app.services.canonical import embedding_text
+from app.services.text_utils import embedding_text
 from app.services.embedding_service import EmbeddingService
 
 logger = logging.getLogger(__name__)

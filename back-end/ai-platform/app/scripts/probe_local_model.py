@@ -19,9 +19,8 @@ import sys
 import time
 
 from app.core.config import get_settings
-from app.schemas.job_match import JobSpec, QualitativeEvaluationSchema
-from app.schemas.resume import ResumeExtractionSchema
-from app.services.job_spec import build_deterministic_job_spec
+from app.schemas.ats import JobSpec, QualitativeEvaluationSchema, ResumeExtractionSchema
+from app.services.job_service import build_deterministic_job_spec
 from app.services.local_llm import structured_output
 from app.services.prompts import (
     EVALUATION_SYSTEM,

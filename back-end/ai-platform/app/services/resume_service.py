@@ -15,11 +15,10 @@ from app.core.config import Settings
 from app.core.constants import EXTRACTION_VERSION
 from app.core.exceptions import UnreadableDocument
 from app.models.ats import ResumeAnalysis
-from app.schemas.resume import ResumeExtractionSchema
+from app.schemas.ats import ResumeExtractionSchema
 from app.services.document import ingest_document
 from app.services.orchestrator import LLMOrchestrator
-from app.services.canonical import render_resume_text
-from app.services.extraction_quality import clean_extraction
+from app.services.text_utils import clean_extraction, render_resume_text
 from app.services.prompts import RESUME_EXTRACTION_SYSTEM
 
 

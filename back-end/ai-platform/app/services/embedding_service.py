@@ -14,7 +14,7 @@ from app.core.exceptions import NoActiveProvider
 from app.core.security import CredentialCipher
 from app.models.ats import JobAnalysis, JobEmbedding, ResumeAnalysis, ResumeEmbedding
 from app.models.llm_config import AICredential, AIProvider
-from app.services.canonical import embedding_text
+from app.services.text_utils import embedding_text
 
 # Where embeddings come from: `(base_url, model, api_key, dimensions)`.
 # `base_url` None means the default OpenAI endpoint; `dimensions` None means

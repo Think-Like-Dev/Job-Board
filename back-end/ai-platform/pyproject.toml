@@ -15,7 +15,6 @@ dependencies = [
     "langchain-anthropic>=1.7.10",
     "langchain-openai>=1.7.4",
     "langgraph>=1.2.10",
-    "langdetect>=1.0.9",
     "pgvector>=0.5.1",
     "pillow>=11.0.0",
     "pydantic-settings>=2.15.0",

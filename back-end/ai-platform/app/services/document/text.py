@@ -1,16 +1,88 @@
-"""Cutting a document into pieces small enough to embed.
+"""The document value objects, normalisation and chunking.
 
-The embedding model has a token limit, so a whole resume must never become
-one vector. The document is first split into its sections (skills,
-experience, education, ...) and then each section into chunks of a few
-hundred tokens.
+    validate -> extract -> assess -> normalise -> chunk
+
+The extracted text keeps its original language: a Tamil resume stays Tamil.
+Only the characters are normalised (full-width forms, stray control
+characters, ragged line endings), then the document is split at its section
+headings and each section into chunks of a few hundred tokens so a whole
+resume never becomes one vector.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
+from dataclasses import dataclass, field
 
-from app.services.document.schemas import Chunk
+
+@dataclass(frozen=True)
+class DocumentInfo:
+    """What a file turned out to be."""
+
+    filename: str | None
+    suffix: str
+    page_count: int = 0
+
+
+@dataclass(frozen=True)
+class PageContent:
+    """One page of a document and how its text was obtained."""
+
+    text: str
+    #: `text` (selectable), `ocr` (read from an image) or `empty`.
+    method: str = "text"
+    #: False when the page looks like it has columns that could not be separated.
+    reading_order_ok: bool = True
+    #: Mean word confidence of the OCR pass, when the page was read as an image.
+    ocr_confidence: float | None = None
+
+
+@dataclass(frozen=True)
+class ExtractedDocument:
+    """The result of reading a document."""
+
+    text: str
+    pages: tuple[PageContent, ...] = ()
+    page_count: int = 0
+    #: `text`, `hybrid` (some pages OCR'd), `ocr` (every page OCR'd) or `empty`.
+    method: str = "text"
+
+
+@dataclass(frozen=True)
+class QualityReport:
+    """What the extraction produced, and what looks wrong with it."""
+
+    ok: bool = True
+    #: Characters per page. Near zero means the extraction failed.
+    text_density: float = 0.0
+    #: Share of pages that produced any text.
+    page_coverage: float = 0.0
+    #: False when the text contains replacement characters or control noise.
+    unicode_ok: bool = True
+    #: False when the text looks like two columns were interleaved.
+    reading_order_ok: bool = True
+    #: Lowest OCR confidence seen, when any page was OCR'd.
+    min_ocr_confidence: float | None = None
+    issues: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class Chunk:
+    """A piece of a document small enough to embed."""
+
+    index: int
+    text: str
+    #: `skills`, `experience`, `education`, `projects`, `certifications`, `summary`
+    #: or `other`.
+    section: str = "other"
+    #: Approximate token count (characters divided by four).
+    approx_tokens: int = 0
+
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_EXCESS_BLANK_LINES = re.compile(r"\n{3,}")
+_TRAILING_SPACE = re.compile(r"[ \t]+$", re.MULTILINE)
 
 # A chunk is about 350 tokens; four characters per token is close enough for
 # an approximation that decides how to cut.
@@ -21,7 +93,7 @@ DEFAULT_OVERLAP_CHARS = 120
 # Headings that are short enough to be a title.
 MAX_HEADING_CHARS = 60
 
-# Section names, in the languages the product is used in. A heading that is
+# Section names in the languages the product is used in. A heading that is
 # not in this list is still treated as a heading when it looks like one, and
 # lands in `other` when it cannot be classified.
 _SECTION_NAMES: dict[str, set[str]] = {
@@ -85,6 +157,19 @@ _SECTION_NAMES: dict[str, set[str]] = {
 _NAME_TO_SECTION = {name: section for section, names in _SECTION_NAMES.items() for name in names}
 
 _HEADING_END = re.compile(r"[.!?,;:]$")
+
+
+def normalize_text(text: str) -> str:
+    """Normalises the text without changing its language."""
+    if not text:
+        return ""
+
+    normalized = unicodedata.normalize("NFKC", text)
+    normalized = normalized.replace("\r\n", "\n").replace("\r", "\n")
+    normalized = _CONTROL_CHARS.sub("", normalized)
+    normalized = _TRAILING_SPACE.sub("", normalized)
+    normalized = _EXCESS_BLANK_LINES.sub("\n\n", normalized)
+    return normalized.strip()
 
 
 def chunk_document(

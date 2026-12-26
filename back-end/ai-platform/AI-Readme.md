@@ -61,27 +61,24 @@ validate -> extract -> assess -> normalise -> chunk
 - **validate** — the extension says what the file claims to be, the content
   says what it actually is. A file that lies is rejected.
 - **extract** — every page is classified on its own: selectable text goes
-  through PyMuPDF4LLM (which keeps the reading order and the tables),
+  through PyMuPDF, with an XY-cut reading-order pass for two-column pages,
   image-only pages go through Tesseract. A PDF can have a text page, a scanned
   page and a two-column page, so the decision is per page. DOCX files are read
   paragraph by paragraph and table by table, in document order.
 - **assess** — text density, page coverage, unicode validity, reading order
-  and OCR confidence. A document that fails the assessment goes to the
-  `extraction_review` queue and is **not** scored; the recruiter sees why.
-- **normalise** — NFKC and whitespace clean-up, plus the language of the
-  document. The original language is kept: a Tamil resume stays Tamil.
+  and OCR confidence. A document that fails the assessment is **not** scored;
+  the worker reports `scoring.failed` with `code: "needs_review"` so the
+  recruiter sees why.
+- **normalise** — NFKC and whitespace clean-up. The original language is kept:
+  a Tamil resume stays Tamil.
 - **chunk** — the document is cut into its sections (skills, experience,
   education, projects, certifications) and each section into chunks of a few
   hundred tokens, because the embedding model has a token limit.
 
-Everything the pipeline produced is stored side by side in `resume_documents`
-(the text as extracted, the normalised text, the language, the method, the
-quality report) and `resume_chunks` (the chunks and their embeddings), so a
-better extractor can be dropped in later without asking anybody to upload
-their CV again.
-
-The semantic score compares the job against **every chunk** and keeps the best
-match, instead of comparing two single vectors.
+Chunks and their vectors live in memory for the scoring run: the semantic
+score compares the job against **every chunk** and keeps the best match,
+instead of comparing two single vectors. Resume and job vectors are cached in
+`resume_embeddings` and `job_embeddings`, keyed by the embedding model name.
 
 ## Models
 
@@ -284,18 +281,14 @@ concerned, and the pieces are independent:
 ### Changing the embedding model
 
 The model name and the vector size are configuration, never constants baked
-into the schema. Changing the size also needs
+into the schema. Changing the size needs an Alembic migration that alters the
+column (`ALTER COLUMN ... TYPE vector(N)`) and rebuilds the HNSW index.
 
-1. an Alembic migration that alters the column
-   (`ALTER COLUMN ... TYPE vector(N)`) and rebuilds the HNSW index, and
-2. `uv run python -m app.scripts.convert_embeddings` to re-embed the stored
-   texts — a vector cannot be converted between models or sizes, it has to be
-   computed again.
-
+Vectors are cached per model name. Changing `AI_LOCAL_EMBEDDING_MODEL` makes
+the next scoring run embed the resume and job with the new model on demand;
+old rows stay in the tables under the old name and are never selected again.
 Swapping the **file** without changing the size still needs a new
-`AI_LOCAL_EMBEDDING_MODEL` name: the stored vectors are keyed by it, and
-keeping the old name would silently reuse vectors produced by the previous
-model. The old rows are harmless — they are simply never selected again.
+`AI_LOCAL_EMBEDDING_MODEL` name for the same reason.
 
 E5-style models expect an asymmetric prefix: the job description is a query,
 the resume passages are passages (`AI_EMBEDDING_QUERY_PREFIX`,

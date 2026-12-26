@@ -10,11 +10,11 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.security import CredentialCipher, get_cipher
 from app.db import get_session
+from app.services.document import DocumentStore
 from app.services.embedding_service import EmbeddingService
 from app.services.job_service import JobService
 from app.services.matching_service import MatchingService
 from app.services.orchestrator import LLMOrchestrator
-from app.services.parser import DocumentParser
 from app.services.providers_service import ProvidersService
 from app.services.resume_service import ResumeService
 
@@ -25,10 +25,6 @@ def require_internal_token(x_internal_token: str = Header(default="")) -> None:
         raise HTTPException(status_code=503, detail="AI_INTERNAL_TOKEN is not configured")
     if not secrets.compare_digest(x_internal_token, expected):
         raise HTTPException(status_code=401, detail="Invalid internal token")
-
-
-def get_parser(settings: Settings = Depends(get_settings)) -> DocumentParser:
-    return DocumentParser(settings)
 
 
 def get_orchestrator(
@@ -48,11 +44,10 @@ def get_providers_service(
 
 def get_resume_service(
     session: AsyncSession = Depends(get_session),
-    parser: DocumentParser = Depends(get_parser),
     orchestrator: LLMOrchestrator = Depends(get_orchestrator),
     settings: Settings = Depends(get_settings),
 ) -> ResumeService:
-    return ResumeService(session, parser, orchestrator, settings)
+    return ResumeService(session, orchestrator, settings)
 
 
 def get_job_service(
@@ -79,3 +74,9 @@ def get_matching_service(
     settings: Settings = Depends(get_settings),
 ) -> MatchingService:
     return MatchingService(session, orchestrator, embedder, job_service, settings)
+
+
+def get_document_store(
+    embedder: EmbeddingService = Depends(get_embedding_service),
+) -> DocumentStore:
+    return DocumentStore(embedder)

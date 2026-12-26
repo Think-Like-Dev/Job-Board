@@ -12,7 +12,16 @@ from typing import Any
 from uuid import UUID
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Column, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Column,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlmodel import Field, SQLModel
@@ -39,6 +48,19 @@ class ResumeDocument(SQLModel, table=True):
             "application_id",
             "sha256",
             name="resume_documents_app_sha_key",
+        ),
+        Index(
+            "resume_documents_file_sha_key",
+            "resume_file_id",
+            "sha256",
+            unique=True,
+            postgresql_where=text("application_id IS NULL AND resume_file_id IS NOT NULL"),
+        ),
+        Index(
+            "resume_documents_anon_sha_key",
+            "sha256",
+            unique=True,
+            postgresql_where=text("application_id IS NULL AND resume_file_id IS NULL"),
         ),
     )
 

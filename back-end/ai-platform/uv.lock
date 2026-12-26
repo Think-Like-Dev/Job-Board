@@ -16,7 +16,6 @@ dependencies = [
     { name = "greenlet" },
     { name = "langchain-anthropic" },
     { name = "langchain-openai" },
-    { name = "langdetect" },
     { name = "langgraph" },
     { name = "pgvector" },
     { name = "pillow" },
@@ -44,7 +43,6 @@ requires-dist = [
     { name = "greenlet", specifier = ">=3.5.6" },
     { name = "langchain-anthropic", specifier = ">=1.7.10" },
     { name = "langchain-openai", specifier = ">=1.7.4" },
-    { name = "langdetect", specifier = ">=1.0.9" },
     { name = "langgraph", specifier = ">=1.2.10" },
     { name = "pgvector", specifier = ">=0.5.1" },
     { name = "pillow", specifier = ">=11.0.0" },
@@ -893,15 +891,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/be/db/7f9195371c824e706
 wheels = [
     { url = "https://files.pythonhosted.org/packages/3f/f6/25232abfce5cc696c21f7947e6ae11cc6b124e5099783408ff8552c545a3/langchain_protocol-0.0.21-py3-none-any.whl", hash = "sha256:7f42f9eae7c08bb9d74850057da50b5483970a3df91b7a8a5aadec6a3dfa4d12", size = 7418, upload-time = "2026-11-05T16:16:45.444Z" },
 ]
-
-[[package]]
-name = "langdetect"
-version = "1.0.9"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "six" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/0e/72/a3add0e4eec4eb9e2569554f7c70f4a3c27712f40e3284d483e88094cc0e/langdetect-1.0.9.tar.gz", hash = "sha256:cbc1fef89f8d062739774bd51eda3da3274006b3661d199c2655f6b3f6d605a0", size = 981474, upload-time = "2021-05-07T07:54:13.562Z" }
 
 [[package]]
 name = "langgraph"

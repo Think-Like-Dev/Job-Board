@@ -29,13 +29,13 @@ from app.core.exceptions import (
     NoActiveProvider,
     UnreadableDocument,
 )
-from app.graphs.state import ScoringState
+from pydantic import BaseModel, ConfigDict, Field
+
 from app.models.ats import CandidateJobMatch, ResumeAnalysis
 from app.schemas.job_match import QualitativeEvaluationSchema
 from app.schemas.resume import EducationEntry, ExperienceEntry, ResumeExtractionSchema
 from app.services.canonical import is_empty_extraction, render_resume_text
-from app.services.document import ingest_document
-from app.services.document_store import DocumentStore
+from app.services.document import DocumentStore, ingest_document
 from app.services.embedding_service import EmbeddingService
 from app.services.evaluation_quality import sanitise_evaluation
 from app.services.extraction_quality import clean_extraction
@@ -49,8 +49,56 @@ from app.services.prompts import (
     evaluation_user_prompt,
 )
 from app.services.scoring.engine import score_candidate
+from app.services.scoring.models import DeterministicScore
 
 logger = logging.getLogger(__name__)
+
+
+class ScoringState(BaseModel):
+    """Everything the graph carries from one node to the next."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    application_id: UUID | None = None
+    candidate_id: UUID | None = None
+    job_id: UUID | None = None
+
+    resume_file_id: UUID | None = None
+    resume_filename: str | None = None
+    resume_bytes: bytes | None = None
+    resume_sha256: str | None = None
+    resume_text: str = ""
+    profile_snapshot: dict[str, Any] | None = None
+    resume_analysis_id: UUID | None = None
+
+    job_title: str = ""
+    job_description_text: str = ""
+    # The recruiter's own skill list and experience requirement. They let the
+    # pipeline build a job spec without a language model.
+    job_skills: list[str] = []
+    job_years_of_experience: str | None = None
+    # The language the narrative is written in (the recruiter's UI language).
+    output_language: str = "en"
+
+    # The ingested document's quality gate and stored chunk vectors.
+    chunk_vectors: list[list[float]] = Field(default_factory=list)
+    quality_ok: bool = True
+    quality_issues: tuple[str, ...] = ()
+    # True when the extraction was not trustworthy and the document went to
+    # the manual review queue instead of being scored.
+    needs_review: bool = False
+
+    # False when no language model is configured. The run then degrades to the
+    # profile snapshot and the deterministic score (reported as "score only").
+    llm_available: bool = False
+
+    extracted: ResumeExtractionSchema | None = None
+    job_spec: JobSpec | None = None
+    job_vector: list[float] | None = None
+    deterministic: DeterministicScore | None = None
+    qualitative: QualitativeEvaluationSchema | None = None
+    match_id: UUID | None = None
+
 
 
 @dataclass(frozen=True)
@@ -164,60 +212,30 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
     store = DocumentStore(deps.embedder)
 
     async def ingest(state: ScoringState) -> dict[str, Any]:
-        """Reads the document: extract, assess, normalise, chunk."""
+        """Reads the document and stores it with its chunk vectors."""
         ingested = ingest_document(
             state.resume_filename,
             state.resume_bytes or b"",
             deps.settings,
         )
+        sha256 = hashlib.sha256(state.resume_bytes or b"").hexdigest()
+        document, chunk_vectors = await store.store(
+            deps.session,
+            ingested,
+            application_id=state.application_id,
+            resume_file_id=state.resume_file_id,
+            sha256=sha256,
+        )
+        await deps.session.commit()
+        logger.info("Stored document %s for application %s", document.id, state.application_id)
 
         return {
-            "ingested": ingested,
-            "chunks": ingested.chunks,
             "resume_text": ingested.normalized_text,
             "quality_ok": ingested.quality.ok,
             "quality_issues": ingested.quality.issues,
-            "language": ingested.quality.language,
-            "document_method": ingested.document.method,
-            "resume_sha256": hashlib.sha256(state.resume_bytes or b"").hexdigest(),
+            "resume_sha256": sha256,
+            "chunk_vectors": chunk_vectors,
         }
-
-    async def embed_chunks(state: ScoringState) -> dict[str, Any]:
-        """Embeds every chunk as a passage."""
-        if not state.chunks:
-            return {"chunk_vectors": []}
-
-        if not await deps.embedder.has_embedding_provider():
-            return {"chunk_vectors": []}
-
-        vectors: list[list[float]] = []
-        for chunk in state.chunks:
-            try:
-                vectors.append(await deps.embedder.embed_passage(chunk.text))
-            except Exception as exc:
-                logger.warning("Could not embed a chunk: %s", exc)
-                vectors.append([])
-
-        return {"chunk_vectors": vectors}
-
-    async def store_document(state: ScoringState) -> dict[str, Any]:
-        """Stores the document, its chunks and any review entry."""
-        if state.ingested is None:
-            return {}
-
-        document = await store.store(
-            deps.session,
-            state.ingested,
-            application_id=state.application_id,
-            resume_file_id=state.resume_file_id,
-            sha256=state.resume_sha256,
-        )
-        # Commit the document before anything else touches the session: the
-        # language model steps release their read transaction with a rollback,
-        # which would otherwise take the document with them.
-        await deps.session.commit()
-
-        return {"document_id": document.id, "needs_review": not state.quality_ok}
 
     def route_after_ingest(state: ScoringState) -> str:
         """A document that could not be read goes to the review queue."""
@@ -442,8 +460,6 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
 
     return {
         "ingest": ingest,
-        "embed_chunks": embed_chunks,
-        "store_document": store_document,
         "route_after_ingest": route_after_ingest,
         "manual_review": manual_review,
         "llm_extraction": llm_extraction,

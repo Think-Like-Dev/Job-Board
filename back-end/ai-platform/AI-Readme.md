@@ -88,7 +88,7 @@ provider and no API key is needed.
 
 | Purpose | Model | Where it runs |
 | --- | --- | --- |
-| Chat / extraction | a small instruct model (Qwen2.5 0.5B) | `llama-server` on port 9931 |
+| Chat / extraction | Qwen3.5-2B-Unloop (Q5_K_M) | `llama-server` on port 9931 |
 | Embeddings | `multilingual-e5-small` (384 dimensions, 100 languages) | `llama-server --embedding` on port 9932 |
 
 Two processes, because `llama-server` serves either chat **or** embeddings
@@ -111,12 +111,13 @@ work.
    > text, so check the file you downloaded:
    > `llama-tokenize -m <file> -p "தமிழ்"` must give one token, not a run of
    > `32`.
-3. **The chat model** — <https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF>
-   Download `qwen2.5-0.5b-instruct-q4_k_m.gguf` (469 MB). Alternatives:
-   `gemma-3-1b-it-Q4_K_M.gguf` (769 MB) from
-   <https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF>, or
-   `Llama-3.2-1B-Instruct-Q4_K_M.gguf` (800 MB) from
-   <https://huggingface.co/unsloth/Llama-3.2-1B-Instruct-GGUF>.
+3. **The chat model** — <https://huggingface.co/occ-ai/Qwen3.5-2B-Unloop-GGUF>
+   Download `Qwen3.5-2B-Unloop-Q5_K_M.gguf` (1.45 GB) and save it as
+   `qwen3.5-2b-unloop-q5_k_m.gguf`. Unloop is a DPO fine-tune of Qwen3.5-2B
+   trained to stop the small model's re-checking loops; `Q4_K_M` (1.31 GB) is
+   a lighter alternative with the same file name pattern. Larger alternatives
+   such as Qwen3.5-4B do not fit comfortably beside the Docker stack on an
+   8 GB machine.
 
 ### Where to put them
 
@@ -125,14 +126,14 @@ Outside the repository, so they can never be committed:
 ```
 C:\Users\<you>\models\
 ├── multilingual-e5-small-q8_0.gguf      (embeddings, the default)
-└── qwen2.5-0.5b-instruct-q4_k_m.gguf    (chat)
+└── qwen3.5-2b-unloop-q5_k_m.gguf        (chat)
 ```
 
 ### Embedding model files
 
 | File | Size | Purpose |
 | --- | --- | --- |
-| `qwen2.5-0.5b-instruct-q4_k_m.gguf` | 469 MB | chat: resume extraction, JD analysis, narrative (`:9931`) |
+| `qwen3.5-2b-unloop-q5_k_m.gguf` | 1.45 GB | chat: extraction, fit assessment, JD analysis (`:9931`) |
 | `multilingual-e5-small-q8_0.gguf` | 132 MB | embeddings, 384 dimensions (`:9932`) |
 
 Only these two are needed. The upstream name
@@ -213,7 +214,7 @@ A small model on a CPU is not reliable at structured output, so one call goes
 through three attempts (`app/services/local_llm.py`):
 
 1. `response_format: json_object`, with a compact field list in the system
-   prompt - the shape a 0.5 B model actually follows.
+   prompt - the shape the local chat model actually follows.
 2. The same prompt without `response_format`, for a server build that rejects
    it.
 3. One repair, which hands the model the validation error it made.
@@ -230,22 +231,24 @@ of spending the budget on a dead server.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `AI_LOCAL_LLM_TIMEOUT_SECONDS` | `180` | per-call timeout for the local route |
+| `AI_LOCAL_LLM_TIMEOUT_SECONDS` | `600` | per-call timeout for the local route |
 | `AI_LOCAL_LLM_MAX_INPUT_CHARS` | `16000` | how much of the prompt the model reads (about three pages) |
 | `AI_LOCAL_LLM_MAX_TOKENS` | `2500` | hard cap on one answer |
-| `AI_LOCAL_LLM_TEMPERATURE` | `0` | structured output wants no creativity |
-| `AI_LOCAL_LLM_REPEAT_PENALTY` | `1.1` | stops the small model looping on a list |
+| `AI_LOCAL_LLM_TEMPERATURE` | `0.6` | recommended sampling temperature for Unloop |
+| `AI_LOCAL_LLM_TOP_P` | `0.95` | nucleus sampling |
+| `AI_LOCAL_LLM_TOP_K` | `20` | top-k sampling |
+| `AI_LOCAL_LLM_REPEAT_PENALTY` | `1` | disabled; Unloop recommends no repetition penalty |
 | `AI_LOCAL_LLM_REPEAT_LAST_N` | `256` | how far back the repetition penalty looks |
 
-The server's context is 16384 tokens (`CONTEXT_SIZE` in the launcher). One call
-has to fit the capped input, the field list and the answer in that window, so
-raise both together if you raise the input cap.
+The server's context is 8192 tokens (`CONTEXT_SIZE` in the launcher) and uses
+`--jinja` for the GGUF's embedded chat template. One call has to fit the capped
+input, the field list and the answer in that window, so raise both together if
+you raise the input cap.
 
-Instruction following is a property of the file, not of this code: the 0.5 B
-model used during development writes its assessment in English even when
-`outputLanguage` asks for Tamil, and it sometimes repeats a risk. The prompts
-ask for both correctly; a larger GGUF follows them, and swapping the file is
-the whole change.
+Instruction following is a property of the file, not of this code: a small
+model can still produce an imperfect narrative or miss a requirement. The
+prompts ask for the right shape; a larger GGUF follows them better, and
+swapping the file is the whole change.
 
 If the model still cannot produce a valid object, the run degrades to
 "score only": the deterministic score is stored and the recruiter sees the

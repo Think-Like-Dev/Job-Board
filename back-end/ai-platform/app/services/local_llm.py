@@ -1,15 +1,15 @@
 """Structured output from the local llama.cpp chat server.
 
-A small model on a CPU is not an API that answers with one clean JSON object.
-It needs the fields in front of it, a short prompt and one repair attempt when
-the answer does not match. A paid provider needs none of that: its
-structured-output mode is reliable, so only the local route comes through
+A small local model on a CPU is not an API that answers with one clean JSON
+object. It needs the fields in front of it, a short prompt and one repair
+attempt when the answer does not match. A paid provider needs none of that:
+its structured-output mode is reliable, so only the local route comes through
 here.
 
 The order inside one call:
 
 1. ``response_format: json_object`` with a compact field list in the system
-   prompt. This is what a 0.5 B model actually follows.
+   prompt. This is what the local chat model actually follows.
 2. The same prompt without ``response_format``, for a server build that
    rejects it.
 3. One repair, which hands the model the validation error it made.
@@ -110,7 +110,7 @@ def _messages(
     and full of keywords a small model has no use for. A field list says the
     same thing in a third of the tokens.
 
-    The input is capped: a 0.5 B model on a CPU cannot read a 50 000 character
+    The input is capped: a local model on a CPU cannot read a 50 000 character
     resume within its context or its time budget.
     """
     instruction = (
@@ -216,12 +216,19 @@ async def _invoke[SchemaT: BaseModel](
         "max_retries": 0,
         "temperature": settings.local_llm_temperature,
         "max_tokens": settings.local_llm_max_tokens,
-        # llama.cpp accepts these as request extensions. At temperature 0 a
-        # 0.5 B model repeats a skills list until the token cap; a repetition
-        # penalty is what makes it close the object instead.
+        # Qwen3.5 accepts these as request extensions. The default
+        # Qwen3.5-2B-Unloop wants no presence/repetition penalty; the fields
+        # stay configurable for other GGUF files behind the same endpoint.
         "extra_body": {
+            "top_p": settings.local_llm_top_p,
+            "top_k": settings.local_llm_top_k,
+            "presence_penalty": 0.0,
             "repeat_penalty": settings.local_llm_repeat_penalty,
             "repeat_last_n": settings.local_llm_repeat_last_n,
+            # The Qwen3.5 chat template enables  thinking by default. On CPU
+            # that spends the whole timeout before the JSON answer starts;
+            # structured extraction/evaluation wants the answer directly.
+            "chat_template_kwargs": {"enable_thinking": False},
         },
     }
     if mode == "json_object":
@@ -240,7 +247,34 @@ async def _invoke[SchemaT: BaseModel](
             raise _MethodUnsupported(_one_line(exc)) from exc
         raise LocalModelUnavailable(f"{type(exc).__name__}: {_one_line(exc)}") from exc
 
-    return _parse(schema, _answer_text(answer))
+    text = _answer_text(answer)
+    if _has_repetition_loop(text):
+        # A local model can fall into a re-checking loop even when it is not
+        # token-capped. Treating the answer as invalid lets the repair/fallback
+        # path run instead of trying to parse a wall of repeated text.
+        raise LocalOutputInvalid("the answer repeated itself in a loop")
+    return _parse(schema, text)
+
+
+def _has_repetition_loop(text: str) -> bool:
+    """True when a phrase repeats back-to-back enough to be a loop."""
+    normalized = " ".join(text.split()).casefold()
+    if len(normalized) < 120:
+        return False
+    # A loop can repeat a phrase of any length, not only 16/32/64 chars.
+    # Match at lag `period` instead; 6 copies of a >=16-char phrase means
+    # at least five full periods of equal characters in a row.
+    max_period = min(512, len(normalized) // 6)
+    for period in range(16, max_period + 1):
+        run = 0
+        for index in range(period, len(normalized)):
+            if normalized[index] == normalized[index - period]:
+                run += 1
+                if run >= period * 5:
+                    return True
+            else:
+                run = 0
+    return False
 
 
 def _is_format_rejection(exc: Exception) -> bool:

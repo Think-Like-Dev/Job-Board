@@ -15,6 +15,7 @@ import {
 import { EntityRepository } from '@mikro-orm/postgresql';
 import { ApplicationStatus, FileType } from '@common/constants/enums';
 import type { IPaginatedResult } from '@common/interfaces/paginated-result.interface';
+import { mapPaginatedResult } from '@common/utils/pagination';
 import type { SessionPayload } from '@modules/auth/auth.service';
 import {
   Candidate,
@@ -220,19 +221,16 @@ export class ApplicationsService {
         .filter((fileId): fileId is string => Boolean(fileId)),
     );
 
-    return {
-      data: result.data.map((application) =>
-        toCandidateApplicationSummaryDto(
-          application,
-          jobs.get(application.jobId),
-          files.get(application.resumeFileId),
-          application.coverLetterFileId
-            ? files.get(application.coverLetterFileId)
-            : null,
-        ),
+    return mapPaginatedResult(result, (application) =>
+      toCandidateApplicationSummaryDto(
+        application,
+        jobs.get(application.jobId),
+        files.get(application.resumeFileId),
+        application.coverLetterFileId
+          ? files.get(application.coverLetterFileId)
+          : null,
       ),
-      meta: result.meta,
-    };
+    );
   }
 
   /** Candidate detail, including the status history. */
@@ -381,14 +379,13 @@ export class ApplicationsService {
     createdFileIds: string[],
   ): Promise<ResolvedResume> {
     if (uploads.resumeFile) {
-      assertUploadMatchesType(uploads.resumeFile, FileType.RESUME);
-      const file = await this.filesService.registerAndUpload(
+      const fileId = await this.uploadApplicationFile(
         uploads.resumeFile,
         FileType.RESUME,
         session,
+        createdFileIds,
       );
-      createdFileIds.push(file.id);
-      return { fileId: file.id, uploadedFileId: file.id };
+      return { fileId, uploadedFileId: fileId };
     }
 
     if (dto.existingResumeFileId) {
@@ -416,17 +413,31 @@ export class ApplicationsService {
     createdFileIds: string[],
   ): Promise<string | null> {
     if (uploads.coverLetterFile) {
-      assertUploadMatchesType(uploads.coverLetterFile, FileType.COVER_LETTER);
-      const file = await this.filesService.registerAndUpload(
+      return this.uploadApplicationFile(
         uploads.coverLetterFile,
         FileType.COVER_LETTER,
         session,
+        createdFileIds,
       );
-      createdFileIds.push(file.id);
-      return file.id;
     }
 
     return existing?.coverLetterFileId ?? candidate.coverLetterFileId ?? null;
+  }
+
+  private async uploadApplicationFile(
+    file: Express.Multer.File,
+    fileType: FileType,
+    session: SessionPayload,
+    createdFileIds: string[],
+  ): Promise<string> {
+    assertUploadMatchesType(file, fileType);
+    const uploaded = await this.filesService.registerAndUpload(
+      file,
+      fileType,
+      session,
+    );
+    createdFileIds.push(uploaded.id);
+    return uploaded.id;
   }
 
   private persistApplication(input: PersistInput): Promise<PersistResult> {

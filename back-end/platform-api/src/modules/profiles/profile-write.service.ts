@@ -6,7 +6,12 @@ import {
 import { LockMode, type EntityManager } from '@mikro-orm/core';
 import { EntityManager as PostgreSqlEntityManager } from '@mikro-orm/postgresql';
 import { FileType } from '@common/constants/enums';
-import { markDeleted, markRestored } from '@common/persistence/soft-delete';
+import {
+  markDeleted,
+  markRestored,
+  type SoftDeletable,
+} from '@common/persistence/soft-delete';
+import { indexById } from '@common/utils/query';
 import { CandidateCertificationSchema } from '@modules/candidates/candidate-certification.schema';
 import { CandidateEducationSchema } from '@modules/candidates/candidate-education.schema';
 import { CandidateExperienceSchema } from '@modules/candidates/candidate-experience.schema';
@@ -258,7 +263,7 @@ export class ProfileWriteService {
     items: EducationItemDto[],
   ): Promise<void> {
     const existing = await em.find(CandidateEducationSchema, { candidateId });
-    const byId = new Map(existing.map((row) => [row.id, row]));
+    const byId = indexById(existing);
     const keep = new Set<string>();
 
     for (const item of items) {
@@ -301,11 +306,7 @@ export class ProfileWriteService {
       keep.add(row.id);
     }
 
-    for (const row of existing) {
-      if (!keep.has(row.id)) {
-        markDeleted(row);
-      }
-    }
+    markMissingDeleted(existing, keep);
   }
 
   private async syncExperience(
@@ -314,7 +315,7 @@ export class ProfileWriteService {
     items: ExperienceItemDto[],
   ): Promise<void> {
     const existing = await em.find(CandidateExperienceSchema, { candidateId });
-    const byId = new Map(existing.map((row) => [row.id, row]));
+    const byId = indexById(existing);
     const keep = new Set<string>();
 
     for (const item of items) {
@@ -351,11 +352,7 @@ export class ProfileWriteService {
       keep.add(row.id);
     }
 
-    for (const row of existing) {
-      if (!keep.has(row.id)) {
-        markDeleted(row);
-      }
-    }
+    markMissingDeleted(existing, keep);
   }
 
   private async syncSkills(
@@ -406,7 +403,7 @@ export class ProfileWriteService {
     const existing = await em.find(CandidateCertificationSchema, {
       candidateId,
     });
-    const byId = new Map(existing.map((row) => [row.id, row]));
+    const byId = indexById(existing);
     const keep = new Set<string>();
 
     const skillIds = [
@@ -463,11 +460,7 @@ export class ProfileWriteService {
       keep.add(row.id);
     }
 
-    for (const row of existing) {
-      if (!keep.has(row.id)) {
-        markDeleted(row);
-      }
-    }
+    markMissingDeleted(existing, keep);
   }
 
   private async assertSkillsExist(
@@ -492,26 +485,15 @@ export class ProfileWriteService {
       certifications?: CertificationItemDto[];
     },
   ): Promise<void> {
-    if (dto.profileImageFileId) {
-      await this.files.findCandidateFile(
-        dto.profileImageFileId,
-        candidateId,
-        FileType.PROFILE_IMAGE,
-      );
-    }
-    if (dto.resumeFileId) {
-      await this.files.findCandidateFile(
-        dto.resumeFileId,
-        candidateId,
-        FileType.RESUME,
-      );
-    }
-    if (dto.coverLetterFileId) {
-      await this.files.findCandidateFile(
-        dto.coverLetterFileId,
-        candidateId,
-        FileType.COVER_LETTER,
-      );
+    const fileChecks: Array<[string | null | undefined, FileType]> = [
+      [dto.profileImageFileId, FileType.PROFILE_IMAGE],
+      [dto.resumeFileId, FileType.RESUME],
+      [dto.coverLetterFileId, FileType.COVER_LETTER],
+    ];
+    for (const [fileId, fileType] of fileChecks) {
+      if (fileId) {
+        await this.files.findCandidateFile(fileId, candidateId, fileType);
+      }
     }
     for (const certification of dto.certifications ?? []) {
       if (certification.fileId) {
@@ -594,6 +576,17 @@ function assignScalars(candidate: Candidate, dto: UpdateProfileDto): void {
   }
   if (dto.portfolioUrl !== undefined) {
     candidate.portfolioUrl = dto.portfolioUrl ?? null;
+  }
+}
+
+function markMissingDeleted<Row extends { id: string } & SoftDeletable>(
+  existing: Row[],
+  keep: Set<string>,
+): void {
+  for (const row of existing) {
+    if (!keep.has(row.id)) {
+      markDeleted(row);
+    }
   }
 }
 

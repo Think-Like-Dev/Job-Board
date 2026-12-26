@@ -21,6 +21,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiJobNotFound } from '@common/decorators/api-responses.decorator';
+import { toPaginationResponse } from '@common/utils/pagination';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { CreateJobDto, UpdateJobDto, UpdateJobStatusDto } from './job.dto';
@@ -58,12 +59,7 @@ export class JobsController {
       success: true,
       message: 'Jobs fetched successfully',
       data: result.data.map((job) => toJobSummaryDto(job, stats.get(job.id))),
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total: result.meta.totalItems,
-        totalPages: result.meta.totalPages,
-      },
+      pagination: toPaginationResponse(query, result.meta),
     };
   }
 

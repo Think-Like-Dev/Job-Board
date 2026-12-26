@@ -3,6 +3,8 @@ import { type FilterQuery } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { ApplicationStatus } from '@common/constants/enums';
 import type { IPaginatedResult } from '@common/interfaces/paginated-result.interface';
+import { buildPaginatedResult } from '@common/utils/pagination';
+import { indexById } from '@common/utils/query';
 import { ApplicationSchema } from '@modules/applications/application.schema';
 import {
   Candidate,
@@ -38,16 +40,7 @@ export class CandidateQueries {
       },
     );
 
-    return {
-      data,
-      meta: {
-        totalItems,
-        itemCount: data.length,
-        itemsPerPage: query.limit,
-        totalPages: Math.ceil(totalItems / query.limit),
-        currentPage: query.page,
-      },
-    };
+    return buildPaginatedResult(data, totalItems, query.page, query.limit);
   }
 
   /** Non-draft application counts keyed by candidate id. */
@@ -89,7 +82,7 @@ export class CandidateQueries {
       { id: { $in: skillIds } },
       { orderBy: { name: 'ASC' } },
     );
-    const skillMap = new Map(skills.map((skill) => [skill.id, skill]));
+    const skillMap = indexById(skills);
 
     for (const link of links) {
       const skill = skillMap.get(link.skillId);

@@ -7,6 +7,7 @@ import {
 } from '@mikro-orm/core';
 import { NotFoundException } from '@nestjs/common';
 import { IPaginatedResult } from '@common/interfaces/paginated-result.interface';
+import { buildPaginatedResult } from '@common/utils/pagination';
 import { PaginationQueryDto } from '@common/dto/pagination-query.dto';
 import {
   markDeleted,
@@ -53,16 +54,7 @@ export abstract class GenericCrudService<Entity extends object> {
       },
     );
 
-    return {
-      data: items,
-      meta: {
-        totalItems,
-        itemCount: items.length,
-        itemsPerPage,
-        totalPages: Math.ceil(totalItems / itemsPerPage),
-        currentPage,
-      },
-    };
+    return buildPaginatedResult(items, totalItems, currentPage, itemsPerPage);
   }
 
   async findOne(

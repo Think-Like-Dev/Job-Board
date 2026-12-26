@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type EntityManager } from '@mikro-orm/core';
 import { EntityManager as PostgreSqlEntityManager } from '@mikro-orm/postgresql';
 import { ApplicationStatus, JobStatus } from '@common/constants/enums';
+import { findByIds } from '@common/utils/query';
 import {
   Application,
   ApplicationSchema,
@@ -194,31 +195,17 @@ export class ProfileRescoreService {
     });
   }
 
-  private async loadJobs(
+  private loadJobs(
     em: EntityManager,
     jobIds: string[],
   ): Promise<Map<string, Job>> {
-    const unique = [...new Set(jobIds.filter(Boolean))];
-    if (!unique.length) {
-      return new Map<string, Job>();
-    }
-    const jobs = await em
-      .getRepository(JobSchema)
-      .find({ id: { $in: unique } });
-    return new Map(jobs.map((job) => [job.id, job]));
+    return findByIds(em as PostgreSqlEntityManager, JobSchema, jobIds);
   }
 
-  private async loadFiles(
+  private loadFiles(
     em: EntityManager,
     fileIds: string[],
   ): Promise<Map<string, File>> {
-    const unique = [...new Set(fileIds.filter(Boolean))];
-    if (!unique.length) {
-      return new Map<string, File>();
-    }
-    const files = await em
-      .getRepository(FileSchema)
-      .find({ id: { $in: unique } });
-    return new Map(files.map((file) => [file.id, file]));
+    return findByIds(em as PostgreSqlEntityManager, FileSchema, fileIds);
   }
 }

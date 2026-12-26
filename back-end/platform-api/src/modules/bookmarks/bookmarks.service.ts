@@ -8,6 +8,7 @@ import { EntityRepository } from '@mikro-orm/postgresql';
 import { JobsService } from '@modules/jobs/jobs.service';
 import type { Job } from '@modules/jobs/job.schema';
 import { markDeleted, markRestored } from '@common/persistence/soft-delete';
+import { indexById } from '@common/utils/query';
 import {
   CandidateBookmark,
   CandidateBookmarkSchema,
@@ -37,7 +38,7 @@ export class BookmarksService {
     const jobs = await this.jobsService.findPublicJobsByIds(
       bookmarks.map((bookmark) => bookmark.jobId),
     );
-    const jobsById = new Map(jobs.map((job) => [job.id, job]));
+    const jobsById = indexById(jobs);
 
     return bookmarks
       .map((bookmark) => jobsById.get(bookmark.jobId))

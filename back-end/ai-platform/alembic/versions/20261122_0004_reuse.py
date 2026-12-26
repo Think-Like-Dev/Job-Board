@@ -9,9 +9,7 @@ Create Date: 2026-11-22
   re-embeds without a new extraction.
 - `candidate_job_match.qualitative` keeps the whole evaluation, so a re-review
   reuses the narrative and the status instead of calling the model again.
-- `resume_documents` becomes unique per `(application_id, sha256)`. Earlier
-  re-reviews inserted one row per run; the oldest row is kept and the rest are
-  removed (their chunks cascade).
+- `resume_documents` becomes unique per `(application_id, sha256)`.
 """
 
 from __future__ import annotations
@@ -41,20 +39,6 @@ def upgrade() -> None:
         ),
     )
 
-    # Keep the first document of each application/hash pair before the unique
-    # index is created. A null application_id is an ad-hoc evaluation and is
-    # left alone.
-    op.execute(
-        """
-        DELETE FROM resume_documents a
-        USING resume_documents b
-        WHERE a.application_id IS NOT NULL
-          AND a.application_id = b.application_id
-          AND a.sha256 = b.sha256
-          AND (a.created_at > b.created_at
-               OR (a.created_at = b.created_at AND a.id > b.id))
-        """
-    )
     op.create_index(
         "resume_documents_app_sha_key",
         "resume_documents",

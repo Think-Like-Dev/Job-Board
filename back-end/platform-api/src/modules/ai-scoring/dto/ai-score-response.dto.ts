@@ -69,6 +69,21 @@ export class ApplicationAiScoreDto extends ApplicationAiScoreSummaryDto {
   scoredAt?: string | null;
 }
 
+/** The old AI service's failure reason for a document that needs a human review. */
+const LEGACY_NEEDS_REVIEW_REASON = 'the document needs a manual review';
+
+function isNeedsReview(score: ApplicationAiScore): boolean {
+  if (score.failureCode === AiScoreFailureCode.NEEDS_REVIEW) {
+    return true;
+  }
+  // Rows written before failure_code existed carry only the human sentence.
+  return (
+    score.status === AiScoreStatus.FAILED &&
+    !score.failureCode &&
+    score.failureReason === LEGACY_NEEDS_REVIEW_REASON
+  );
+}
+
 /**
  * Turns a stored row into the short form.
  *
@@ -85,7 +100,7 @@ export function toApplicationAiScoreSummaryDto(
   return {
     status: score.status,
     score: toNumber(score.score),
-    needsReview: score.failureCode === AiScoreFailureCode.NEEDS_REVIEW,
+    needsReview: isNeedsReview(score),
   };
 }
 

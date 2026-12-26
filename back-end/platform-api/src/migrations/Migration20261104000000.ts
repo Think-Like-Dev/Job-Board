@@ -18,14 +18,6 @@ export class Migration20261104000000 extends Migration {
       `ALTER TABLE "jobs" ADD COLUMN IF NOT EXISTS "deleted_at" timestamptz NULL;`,
     );
 
-    // Backfill jobs created before these columns existed.
-    this.addSql(
-      `UPDATE "jobs" SET "published_at" = "created_at" WHERE "status" = 'PUBLISHED' AND "published_at" IS NULL;`,
-    );
-    this.addSql(
-      `UPDATE "jobs" SET "archived_at" = "updated_at" WHERE "status" = 'ARCHIVED' AND "archived_at" IS NULL;`,
-    );
-
     this.addSql(
       `CREATE INDEX IF NOT EXISTS "jobs_deleted_at_index" ON "jobs" ("deleted_at");`,
     );
@@ -47,24 +39,6 @@ export class Migration20261104000000 extends Migration {
     );
     this.addSql(
       `ALTER TABLE "jobs" ADD COLUMN IF NOT EXISTS "compensation_currency" text NULL;`,
-    );
-
-    this.addSql(
-      `UPDATE "jobs"
-       SET
-         "compensation_type" = "compensation"->>'type',
-         "compensation_min" = CASE
-           WHEN "compensation"->>'type' = 'FIXED' THEN ("compensation"->>'amount')::double precision
-           WHEN "compensation"->>'type' = 'RANGE' THEN ("compensation"->'amount'->>0)::double precision
-           ELSE NULL
-         END,
-         "compensation_max" = CASE
-           WHEN "compensation"->>'type' = 'FIXED' THEN ("compensation"->>'amount')::double precision
-           WHEN "compensation"->>'type' = 'RANGE' THEN ("compensation"->'amount'->>1)::double precision
-           ELSE NULL
-         END,
-         "compensation_currency" = "compensation"->>'currency'
-       WHERE "compensation" IS NOT NULL;`,
     );
 
     this.addSql(

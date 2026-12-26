@@ -211,6 +211,11 @@ class Settings(BaseSettings):
         """A local model server is configured (endpoint + model name)."""
         return bool(self.local_llm_base_url and self.local_llm_model)
 
+    @property
+    def prompt_char_limit(self) -> int:
+        """The shared input budget for local-model prompts."""
+        return min(self.max_text_chars, self.local_llm_max_input_chars)
+
 
 @lru_cache
 def get_settings() -> Settings:

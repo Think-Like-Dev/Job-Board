@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -12,13 +13,58 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import Settings
-from app.core.exceptions import UnreadableDocument
+from app.core.exceptions import (
+    AllProvidersExhausted,
+    NoActiveProvider,
+    UnreadableDocument,
+)
 from app.models.ats import ResumeAnalysis
-from app.schemas.ats import ResumeExtractionSchema
+from app.schemas.ats import ResumeExtractionSchema, ResumeSummarySchema
 from app.services.document import ingest_document
 from app.services.orchestrator import LLMOrchestrator
-from app.services.prompts import RESUME_EXTRACTION_SYSTEM
-from app.services.text_utils import clean_extraction, render_resume_text
+from app.services.prompts import (
+    RESUME_EXTRACTION_SYSTEM,
+    RESUME_SUMMARY_REPAIR_SYSTEM,
+    resume_summary_user_prompt,
+)
+from app.services.text_utils import (
+    FALLBACK_SUMMARY,
+    clean_extraction,
+    has_executive_summary,
+    render_resume_text,
+)
+
+logger = logging.getLogger(__name__)
+
+
+async def ensure_executive_summary(
+    orchestrator: LLMOrchestrator,
+    extracted: ResumeExtractionSchema,
+    resume_text: str,
+    *,
+    max_chars: int,
+) -> ResumeExtractionSchema:
+    """Fills a missing executive summary with one small, grounded repair call."""
+    if has_executive_summary(extracted):
+        return extracted
+
+    try:
+        repaired = await orchestrator.structured_output(
+            ResumeSummarySchema,
+            system=RESUME_SUMMARY_REPAIR_SYSTEM,
+            user=resume_summary_user_prompt(extracted, resume_text, max_chars),
+        )
+    except (NoActiveProvider, AllProvidersExhausted) as exc:
+        logger.info("Executive summary repair unavailable: %s", exc)
+        return extracted
+    except Exception as exc:
+        logger.warning("Executive summary repair failed: %s: %s", type(exc).__name__, exc)
+        return extracted
+
+    summary = " ".join(repaired.executive_summary.split()).strip()
+    if not summary or summary == FALLBACK_SUMMARY:
+        return extracted
+    return extracted.model_copy(update={"executive_summary": summary})
 
 
 @dataclass(frozen=True)
@@ -65,6 +111,12 @@ class ResumeService:
         extracted = clean_extraction(
             await self.extract_from_text(document.raw_text), document.raw_text
         )
+        extracted = await ensure_executive_summary(
+            self._orchestrator,
+            extracted,
+            document.raw_text,
+            max_chars=self._settings.prompt_char_limit,
+        )
         record = ResumeAnalysis(
             resume_file_id=resume_file_id,
             source_filename=filename,
@@ -104,9 +156,27 @@ class ResumeService:
     async def _with_file_id(
         self, record: ResumeAnalysis, resume_file_id: UUID | None
     ) -> ParsedResume:
+        record_id = record.id
         if resume_file_id is not None and record.resume_file_id is None:
             record.resume_file_id = resume_file_id
             await self._session.commit()
+        extracted = ResumeExtractionSchema.model_validate(record.extracted_data)
+        if not has_executive_summary(extracted) and record.raw_text:
+            raw_text = record.raw_text
+            await self._session.rollback()
+            repaired = await ensure_executive_summary(
+                self._orchestrator,
+                extracted,
+                raw_text,
+                max_chars=self._settings.prompt_char_limit,
+            )
+            record = await self._session.get(ResumeAnalysis, record_id) or record
+            if repaired != extracted:
+                record.extracted_data = repaired.model_dump(mode="json")
+                record.canonical_text = render_resume_text(repaired)
+                record.summary = repaired.executive_summary
+                await self._session.commit()
+                await self._session.refresh(record)
         return self._parsed(record, cached=True)
 
     @staticmethod

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from app.schemas.ats import JobSpec, ResumeExtractionSchema
+from app.schemas.ats import FitAssessmentSchema, JobSpec, ResumeExtractionSchema
 
 RESUME_EXTRACTION_SYSTEM = """You extract structured data from any resume, in any profession.
 Return only the requested fields. Never invent employers, dates, degrees, certifications, or skills.
@@ -14,7 +14,14 @@ a real capability is "not a skill" because it is soft or non-technical. Copy the
 wording for skills, roles, achievements and certifications; keep the original language and do not
 translate. Split a comma-separated skills list into separate entries. If the resume has no
 experience section, return an empty list. Normalise dates to YYYY-MM when possible; use null for
-"present", "current" or an unstated date. Leave a field empty when the resume does not state it."""
+"present", "current" or an unstated date. Write executive_summary as one or two plain sentences
+summarising the candidate's profile from the resume; never invent facts. Leave every other field
+empty when the resume does not state it."""
+
+RESUME_SUMMARY_REPAIR_SYSTEM = """Write a short executive summary for the supplied resume.
+Return only the JSON object with executive_summary: one or two plain sentences grounded only in
+the resume text and extracted profile. Never invent employers, dates, degrees, skills or
+achievements, and never mention protected characteristics. Use the same language as the resume."""
 
 JOB_ANALYSIS_SYSTEM = """You turn a job description into structured hiring requirements.
 A requirement is any capability the job asks for: a skill, tool, method, domain knowledge,
@@ -43,7 +50,10 @@ Rate the remaining components from 0 to 100:
 - projects: how relevant the candidate's projects and achievements are to this job.
 - certifications: how relevant the candidate's certifications are to this job.
 - education: how well the candidate's education meets what this job asks for.
-Use 0 for a component when the resume shows nothing relevant. Do not output the skills,
+Use 0 for a component only when the resume shows no evidence at all for that
+component, not merely a weak match. If the resume contains education, projects,
+certifications or work history, give those components a grounded nonzero rating
+even when the job description does not explicitly require them. Do not output the skills,
 experience or semantic scores; the system computes those from the checks, dates and resume
 text.
 
@@ -72,6 +82,61 @@ true only when the resume shows clear evidence, and copy a short exact quote fro
 that contains the requirement wording into evidence; otherwise set matched to false and leave
 evidence empty. Never invent or paraphrase a quote."""
 
+EVALUATION_QUALITY_REPAIR_SYSTEM = """You repair the narrative and rubric ratings of one
+candidate/job fit assessment. Return a complete replacement for fit_analysis, strengths, risks,
+interview_questions and ratings.
+- fit_analysis: one to five short bullet points, one per line, each starting with "- ", 20 to
+  1200 characters total, each bullet at most 25 words.
+- strengths: exactly two or three items.
+- risks: exactly two or three items.
+- interview_questions: exactly three items.
+- ratings: numbers from 0 to 100 for role, projects, certifications and education.
+Use only the supplied resume and job evidence; never invent facts. Use 0 only for a component
+with no evidence at all; give relevant projects, education, certifications and work history a
+grounded nonzero rating even when the job does not explicitly require them. Never leave every
+rating at 0 when the resume has evidence. Never mention protected characteristics, exact age or
+unsupported years of experience. Return only the requested object."""
+
+
+def _serialise_payload(payload: dict[str, object]) -> str:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def _bounded_payload(
+    payload: dict[str, object],
+    resume_text: str,
+    max_chars: int,
+) -> str:
+    """Add the remaining resume text within a valid-JSON character budget.
+
+    The structured fields come first and are never cut through a serialized
+    string. If they alone exceed the budget, the complete payload is returned
+    without raw resume text. Otherwise binary search finds the longest raw
+    text prefix whose escaped JSON still fits, so quotes, backslashes and
+    control characters cannot push the prompt over the limit or break JSON.
+    """
+    base = {**payload, "resume_text": ""}
+    encoded_base = _serialise_payload(base)
+    if len(encoded_base) >= max_chars:
+        return encoded_base
+
+    text = resume_text or ""
+    encoded_full = _serialise_payload({**base, "resume_text": text})
+    if len(encoded_full) <= max_chars:
+        return encoded_full
+
+    low, high = 0, len(text)
+    best = 0
+    while low <= high:
+        mid = (low + high) // 2
+        candidate = _serialise_payload({**base, "resume_text": text[:mid]})
+        if len(candidate) <= max_chars:
+            best = mid
+            low = mid + 1
+        else:
+            high = mid - 1
+    return _serialise_payload({**base, "resume_text": text[:best]})
+
 
 def evaluation_user_prompt(
     resume: ResumeExtractionSchema,
@@ -86,16 +151,15 @@ def evaluation_user_prompt(
     whole payload is capped to the model's input budget; the extracted fields
     come first and the raw text uses what remains.
     """
-    payload = {
-        "output_language": output_language,
-        "resume": resume.model_dump(mode="json"),
-        "job_requirements": spec.model_dump(mode="json"),
-        "resume_text": "",
-    }
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    remaining = max(0, max_chars - len(encoded))
-    payload["resume_text"] = (resume_text or "")[:remaining]
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))[:max_chars]
+    return _bounded_payload(
+        {
+            "output_language": output_language,
+            "resume": resume.model_dump(mode="json"),
+            "job_requirements": spec.model_dump(mode="json"),
+        },
+        resume_text,
+        max_chars,
+    )
 
 
 def evaluation_repair_user_prompt(
@@ -107,14 +171,57 @@ def evaluation_repair_user_prompt(
     max_chars: int,
 ) -> str:
     """The missing requirement names plus the same grounded resume evidence."""
-    payload = {
-        "resume": resume.model_dump(mode="json"),
-        "job_requirements": spec.model_dump(mode="json"),
-        "missing_must_have": missing_must_have,
-        "missing_nice_to_have": missing_nice_to_have,
-        "resume_text": "",
-    }
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    remaining = max(0, max_chars - len(encoded))
-    payload["resume_text"] = (resume_text or "")[:remaining]
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))[:max_chars]
+    return _bounded_payload(
+        {
+            "resume": resume.model_dump(mode="json"),
+            "job_requirements": spec.model_dump(mode="json"),
+            "missing_must_have": missing_must_have,
+            "missing_nice_to_have": missing_nice_to_have,
+        },
+        resume_text,
+        max_chars,
+    )
+
+
+def evaluation_quality_repair_user_prompt(
+    resume: ResumeExtractionSchema,
+    spec: JobSpec,
+    resume_text: str,
+    assessment: FitAssessmentSchema,
+    issues: list[str],
+    max_chars: int,
+    output_language: str = "en",
+) -> str:
+    """The invalid fields and their issues plus the same grounded resume evidence."""
+    return _bounded_payload(
+        {
+            "output_language": output_language,
+            "issues": issues,
+            "current_assessment": {
+                "fit_analysis": assessment.fit_analysis,
+                "strengths": assessment.strengths,
+                "risks": assessment.risks,
+                "interview_questions": assessment.interview_questions,
+                "ratings": assessment.ratings.model_dump(mode="json"),
+            },
+            "resume": resume.model_dump(mode="json"),
+            "job_requirements": spec.model_dump(mode="json"),
+        },
+        resume_text,
+        max_chars,
+    )
+
+
+def resume_summary_user_prompt(
+    extracted: ResumeExtractionSchema,
+    resume_text: str,
+    max_chars: int,
+) -> str:
+    """The extracted profile and raw resume text for the missing summary repair."""
+    return _bounded_payload(
+        {
+            "extracted_profile": extracted.model_dump(mode="json", exclude={"executive_summary"}),
+        },
+        resume_text,
+        max_chars,
+    )

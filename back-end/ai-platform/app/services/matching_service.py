@@ -118,7 +118,7 @@ class MatchingService:
 
         # No pooled connection should be held during the LLM call.
         await self._session.rollback()
-        max_chars = self._prompt_char_limit()
+        max_chars = self._settings.prompt_char_limit
         model_unavailable = False
         try:
             assessment = await self._orchestrator.structured_output(
@@ -174,10 +174,4 @@ class MatchingService:
             risks=qualitative.risks,
             interview_questions=qualitative.interview_questions,
             knockout_reason=deterministic.knockout_reason,
-        )
-
-    def _prompt_char_limit(self) -> int:
-        return min(
-            self._settings.max_text_chars,
-            self._settings.local_llm_max_input_chars,
         )

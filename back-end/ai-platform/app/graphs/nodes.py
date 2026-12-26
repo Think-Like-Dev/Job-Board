@@ -40,7 +40,11 @@ from app.schemas.ats import (
 )
 from app.services.document import DocumentStore, ingest_document
 from app.services.embedding_service import EmbeddingService
-from app.services.evaluation import evaluation_narrative_is_safe, finalise_assessment
+from app.services.evaluation import (
+    assessment_quality_issues,
+    evaluation_narrative_is_safe,
+    finalise_assessment,
+)
 from app.services.job_service import JobService, build_deterministic_job_spec
 from app.services.matching_service import upsert_match
 from app.services.orchestrator import LLMOrchestrator
@@ -49,9 +53,11 @@ from app.services.prompts import (
     RESUME_EXTRACTION_SYSTEM,
     evaluation_user_prompt,
 )
+from app.services.resume_service import ensure_executive_summary
 from app.services.scoring import missing_requirement_checks, score_candidate
 from app.services.text_utils import (
     clean_extraction,
+    has_executive_summary,
     is_empty_extraction,
     render_resume_text,
     sanitise_evaluation,
@@ -229,7 +235,7 @@ async def _stored_evaluation(
         resume=extracted,
         resume_text=resume_text,
     )
-    if not _has_assessment(evaluation):
+    if not _has_assessment(evaluation) or assessment_quality_issues(evaluation):
         return None
     return evaluation
 
@@ -288,8 +294,11 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
         return {"needs_review": True}
 
     async def llm_extraction(state: ScoringState) -> dict[str, Any]:
+        max_chars = deps.settings.prompt_char_limit
         stored = await _stored_analysis(deps.session, state.resume_sha256)
         if stored is not None:
+            stored_id = stored.id
+            stored_canonical_text = stored.canonical_text
             stored_extracted = ResumeExtractionSchema.model_validate(stored.extracted_data)
             extracted = clean_extraction(stored_extracted, state.resume_text)
             if not is_empty_extraction(extracted):
@@ -300,7 +309,23 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
                     stored.id,
                     (state.resume_filename or state.resume_sha256 or "")[:60],
                 )
-                if not stored.canonical_text or extracted != stored_extracted:
+                if state.llm_available and not has_executive_summary(extracted):
+                    await deps.session.rollback()
+                    extracted = await ensure_executive_summary(
+                        deps.orchestrator,
+                        extracted,
+                        state.resume_text,
+                        max_chars=max_chars,
+                    )
+                    if extracted != stored_extracted:
+                        row = await deps.session.get(ResumeAnalysis, stored_id)
+                        if row is not None:
+                            row.extracted_data = extracted.model_dump(mode="json")
+                            row.canonical_text = render_resume_text(extracted)
+                            row.summary = extracted.executive_summary
+                            await deps.session.commit()
+                    return {"extracted": extracted, "resume_analysis_id": stored_id}
+                if not stored_canonical_text or extracted != stored_extracted:
                     # Backfill the rendering, and persist the clean-up so the next
                     # run and the embeddings see the same data.
                     stored.extracted_data = extracted.model_dump(mode="json")
@@ -343,7 +368,15 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
                     state.resume_text,
                 )
             }
-        return {"extracted": clean_extraction(extracted, state.resume_text)}
+        extracted = clean_extraction(extracted, state.resume_text)
+        if state.llm_available:
+            extracted = await ensure_executive_summary(
+                deps.orchestrator,
+                extracted,
+                state.resume_text,
+                max_chars=max_chars,
+            )
+        return {"extracted": extracted}
 
     async def persist_resume(state: ScoringState) -> dict[str, Any]:
         if state.extracted is None:
@@ -465,10 +498,7 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
         if state.extracted is None or state.job_spec is None:
             raise UnreadableDocument("Evaluation requires an extraction and a job specification")
 
-        max_chars = min(
-            deps.settings.max_text_chars,
-            deps.settings.local_llm_max_input_chars,
-        )
+        max_chars = deps.settings.prompt_char_limit
         cached = await _stored_evaluation(
             deps.session,
             state.application_id,
@@ -487,6 +517,7 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
                 cached,
                 max_chars=max_chars,
                 repair=False,
+                output_language=state.output_language,
             )
             return {"qualitative": qualitative}
 
@@ -518,6 +549,7 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
             qualitative,
             max_chars=max_chars,
             repair=not model_unavailable,
+            output_language=state.output_language,
         )
         return {"qualitative": qualitative}
 

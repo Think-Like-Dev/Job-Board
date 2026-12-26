@@ -101,12 +101,7 @@ const ApplicationStatusHistorySchema = z.object({
   createdAt: z.string(),
 });
 
-export const AiScoreStatusSchema = z.enum([
-  "PENDING",
-  "SCORED",
-  "SCORE_ONLY",
-  "FAILED",
-]);
+export const AiScoreStatusSchema = z.enum(["PENDING", "SCORED", "SCORE_ONLY", "FAILED"]);
 
 export const AiScoreSummarySchema = z.object({
   status: AiScoreStatusSchema,
@@ -115,7 +110,6 @@ export const AiScoreSummarySchema = z.object({
 });
 
 export const AiScoreAssessmentSchema = AiScoreSummarySchema.extend({
-  weightsVersion: z.string().nullable().optional(),
   componentScores: z.record(z.string(), z.number()).nullable().optional(),
   matchingSkills: z.array(z.string()).nullable().optional(),
   missingSkills: z.array(z.string()).nullable().optional(),
@@ -189,12 +183,6 @@ export const RetryAiReviewResponseSchema = z.object({
   data: AiReviewOutcomeSchema,
 });
 
-export type JobApplicationsListResponse = z.infer<
-  typeof JobApplicationsListResponseSchema
->;
-export type JobApplicationDetailResponse = z.infer<
-  typeof JobApplicationDetailResponseSchema
->;
-export type RetryAiReviewResponse = z.infer<
-  typeof RetryAiReviewResponseSchema
->;
+export type JobApplicationsListResponse = z.infer<typeof JobApplicationsListResponseSchema>;
+export type JobApplicationDetailResponse = z.infer<typeof JobApplicationDetailResponseSchema>;
+export type RetryAiReviewResponse = z.infer<typeof RetryAiReviewResponseSchema>;

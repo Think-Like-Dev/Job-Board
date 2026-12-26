@@ -39,11 +39,11 @@ All routes except health require `X-Internal-Token: $AI_INTERNAL_TOKEN`.
 | `POST` | `/api/v1/ats/matches/evaluate` | Deterministic score + LLM assessment |
 | `GET` | `/api/v1/system/failures` | Recent provider/model failures |
 
-Resume and job-description extractions are cached by SHA-256 plus an
-`extraction_version`; bump `EXTRACTION_VERSION` in `app/core/constants.py` when
-a prompt or schema changes. The numeric score is deterministic Python. Semantic
-similarity needs an embedding provider; without one, the remaining components
-are re-weighted and the match still returns (with `semantic = 0`).
+Resume extraction is cached by SHA-256 and JD analysis by a content hash of
+the description, title, skills and experience requirement. The numeric score is
+deterministic Python. Semantic similarity needs an embedding provider; without
+one, the remaining components are re-weighted and the match still returns
+(with `semantic = 0`).
 
 `POST /api/v1/ats/resumes/parse` accepts an optional `resume_file_id` form
 field. Provider fallback runs within `AI_MAX_FALLBACK_SECONDS` and stops

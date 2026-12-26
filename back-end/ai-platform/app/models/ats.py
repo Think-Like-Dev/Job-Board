@@ -26,7 +26,6 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlmodel import Field, SQLModel
 
 from app.core.config import get_settings
-from app.core.constants import EXTRACTION_VERSION, WEIGHTS_VERSION
 from app.models.llm_config import created_at_column, uuid_pk
 
 # The vector size follows the configured embedding model, so swapping the model
@@ -37,9 +36,7 @@ EMBEDDING_DIM = get_settings().embedding_dim
 
 class ResumeAnalysis(SQLModel, table=True):
     __tablename__ = "resume_analysis"
-    __table_args__ = (
-        UniqueConstraint("sha256", "extraction_version", name="resume_analysis_sha_version_key"),
-    )
+    __table_args__ = (UniqueConstraint("sha256", name="resume_analysis_sha256_key"),)
 
     id: UUID = Field(sa_column=uuid_pk())
     resume_file_id: UUID | None = Field(
@@ -47,13 +44,6 @@ class ResumeAnalysis(SQLModel, table=True):
     )
     source_filename: str | None = Field(sa_column=Column(String(255), nullable=True))
     sha256: str = Field(sa_column=Column(String(64), nullable=False, index=True))
-    extraction_version: str = Field(
-        sa_column=Column(
-            String(20),
-            nullable=False,
-            server_default=text(f"'{EXTRACTION_VERSION}'"),
-        )
-    )
     raw_text: str = Field(sa_column=Column(Text, nullable=False, server_default=text("''")))
     extracted_data: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
     # The deterministic rendering of `extracted_data`: what the embeddings are
@@ -92,22 +82,11 @@ class ResumeEmbedding(SQLModel, table=True):
 
 class JobAnalysis(SQLModel, table=True):
     __tablename__ = "job_analysis"
-    __table_args__ = (
-        UniqueConstraint(
-            "content_hash", "extraction_version", name="job_analysis_hash_version_key"
-        ),
-    )
+    __table_args__ = (UniqueConstraint("content_hash", name="job_analysis_content_hash_key"),)
 
     id: UUID = Field(sa_column=uuid_pk())
     job_id: UUID | None = Field(sa_column=Column(PG_UUID(as_uuid=True), nullable=True, index=True))
     content_hash: str = Field(sa_column=Column(String(64), nullable=False, index=True))
-    extraction_version: str = Field(
-        sa_column=Column(
-            String(20),
-            nullable=False,
-            server_default=text(f"'{EXTRACTION_VERSION}'"),
-        )
-    )
     extracted_data: dict[str, Any] = Field(sa_column=Column(JSONB, nullable=False))
     summary: str = Field(sa_column=Column(Text, nullable=False, server_default=text("''")))
     # The job description as it was submitted, kept so a job can be re-embedded
@@ -168,9 +147,6 @@ class CandidateJobMatch(SQLModel, table=True):
     )
     component_scores: dict[str, float] = Field(
         sa_column=Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-    )
-    weights_version: str = Field(
-        sa_column=Column(String(20), nullable=False, server_default=text(f"'{WEIGHTS_VERSION}'"))
     )
     knockout_reason: str | None = Field(sa_column=Column(Text, nullable=True))
     created_at: datetime = Field(sa_column=created_at_column())

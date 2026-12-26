@@ -154,7 +154,6 @@ export interface AiScoreSummary {
 
 /** The full assessment, as the drawer shows it. */
 export interface AiScoreAssessment extends AiScoreSummary {
-  weightsVersion?: string | null;
   componentScores?: Record<string, number> | null;
   matchingSkills?: string[] | null;
   missingSkills?: string[] | null;

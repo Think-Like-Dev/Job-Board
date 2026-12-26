@@ -9,7 +9,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.core.constants import WEIGHTS_VERSION
 from app.models.ats import CandidateJobMatch
 from app.schemas.ats import QualitativeEvaluationSchema
 from app.services.scoring import DeterministicScore
@@ -38,7 +37,6 @@ async def upsert_match(
         "ai_summary": qualitative.fit_analysis,
         "qualitative": qualitative.model_dump(mode="json"),
         "component_scores": deterministic.components.model_dump(),
-        "weights_version": WEIGHTS_VERSION,
         "knockout_reason": deterministic.knockout_reason,
     }
 

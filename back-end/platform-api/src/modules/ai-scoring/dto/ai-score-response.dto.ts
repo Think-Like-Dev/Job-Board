@@ -27,9 +27,6 @@ export class ApplicationAiScoreSummaryDto {
  * The full assessment of an application, as the recruiter reads it.
  */
 export class ApplicationAiScoreDto extends ApplicationAiScoreSummaryDto {
-  @ApiPropertyOptional({ nullable: true })
-  weightsVersion?: string | null;
-
   @ApiPropertyOptional({
     type: 'object',
     additionalProperties: { type: 'number' },
@@ -114,7 +111,6 @@ export function toApplicationAiScoreDto(
 
   return {
     ...toApplicationAiScoreSummaryDto(score)!,
-    weightsVersion: score.weightsVersion ?? null,
     componentScores: score.componentScores ?? null,
     matchingSkills: score.matchingSkills ?? null,
     missingSkills: score.missingSkills ?? null,

@@ -262,7 +262,6 @@
           "scored": "Assessed",
           "scoreOnly": "Score only",
           "scoreOnlyDescription": "This run produced the score but no written assessment. The score still comes from the resume and the job requirements.",
-          "weights": "Weights {{version}}",
           "summary": "Fit analysis",
           "strengths": "Strengths",
           "risks": "Risks",

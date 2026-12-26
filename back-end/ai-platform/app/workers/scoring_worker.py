@@ -27,16 +27,16 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.constants import WEIGHTS_VERSION
 from app.core.exceptions import ConfigurationError
-from app.core.messaging import (
+from app.core.rabbitmq import (
     APPLICATION_CANCELLED,
     APPLICATION_SUBMITTED,
     SCORING_COMPLETED,
     SCORING_FAILED,
     SCORING_MAX_ATTEMPTS,
+    RabbitMqManager,
 )
-from app.core.rabbitmq import RabbitMqManager
 from app.core.security import CredentialCipher, get_cipher
-from app.db.session import async_session_factory
+from app.db import async_session_factory
 from app.graphs.nodes import GraphDependencies
 from app.graphs.resume_scoring_graph import build_resume_scoring_graph
 from app.graphs.state import ScoringState
@@ -44,7 +44,7 @@ from app.schemas.messaging import ApplicationCancelledEvent, ApplicationSubmitte
 from app.services.embedding_service import EmbeddingService
 from app.services.job_service import JobService
 from app.services.orchestrator import LLMOrchestrator
-from app.services.outbox_service import OutboxService
+from app.workers.outbox_relay import OutboxService
 from app.services.scoring.models import DeterministicScore
 from app.services.storage_client import StorageClient
 

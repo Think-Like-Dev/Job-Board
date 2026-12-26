@@ -12,12 +12,15 @@ import asyncio
 import contextlib
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.rabbitmq import RabbitMqManager
-from app.db.session import async_session_factory
+from app.db import async_session_factory
+from app.models.ats import OutboxEvent
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +32,50 @@ BATCH_SIZE = 50
 POLL_SECONDS = 5.0
 MAX_ATTEMPTS = 5
 MAX_BACKOFF_SECONDS = 300
+
+
+class OutboxService:
+    """Writes the AI service's outbound events into its own outbox."""
+
+    async def enqueue(
+        self,
+        session: AsyncSession,
+        *,
+        aggregate_type: str,
+        aggregate_id: UUID,
+        event_type: str,
+        routing_key: str,
+        payload: dict[str, Any],
+    ) -> OutboxEvent:
+        """Adds an event to the outbox.
+
+        The caller commits: the event must land in the same transaction as the
+        state change it describes.
+        """
+        event_id = uuid4()
+        now = datetime.now(UTC)
+
+        event = OutboxEvent(
+            id=event_id,
+            aggregate_type=aggregate_type,
+            aggregate_id=aggregate_id,
+            event_type=event_type,
+            routing_key=routing_key,
+            payload={
+                "eventId": str(event_id),
+                "eventType": event_type,
+                "occurredAt": now.isoformat(),
+                **payload,
+            },
+            status=PENDING,
+            attempts=0,
+            last_error=None,
+            next_attempt_at=now,
+            published_at=None,
+            created_at=now,
+        )
+        session.add(event)
+        return event
 
 
 class OutboxRelay:

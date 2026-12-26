@@ -25,7 +25,7 @@ from sqlmodel import delete, select
 from app.core.config import get_settings
 from app.core.exceptions import ConfigurationError
 from app.core.security import CredentialCipher, get_cipher
-from app.db.session import async_session_factory
+from app.db import async_session_factory
 from app.models.ats import JobAnalysis, JobEmbedding, ResumeAnalysis, ResumeEmbedding
 from app.models.documents import ResumeChunk
 from app.services.canonical import embedding_text

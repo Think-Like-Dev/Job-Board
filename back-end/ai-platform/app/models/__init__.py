@@ -1,13 +1,16 @@
 """SQLModel tables persisted in the ``job_board_ai_ats`` database."""
 
+from sqlmodel import SQLModel
+
 from app.models.ats import (
+    CancelledApplication,
     CandidateJobMatch,
     JobAnalysis,
     JobEmbedding,
+    OutboxEvent,
     ResumeAnalysis,
     ResumeEmbedding,
 )
-from app.models.cancellation import CancelledApplication
 from app.models.documents import ExtractionReview, ResumeChunk, ResumeDocument
 from app.models.llm_config import (
     AICredential,
@@ -15,7 +18,6 @@ from app.models.llm_config import (
     AIModelFailure,
     AIProvider,
 )
-from app.models.outbox import OutboxEvent
 
 __all__ = [
     "AICredential",
@@ -32,4 +34,5 @@ __all__ = [
     "ResumeChunk",
     "ResumeDocument",
     "ResumeEmbedding",
+    "SQLModel",
 ]

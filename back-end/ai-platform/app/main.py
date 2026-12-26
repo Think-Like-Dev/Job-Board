@@ -9,7 +9,7 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.rabbitmq import RabbitMqManager
-from app.db.session import engine
+from app.db import engine
 from app.workers.outbox_relay import OutboxRelay
 from app.workers.scoring_worker import ScoringWorker
 

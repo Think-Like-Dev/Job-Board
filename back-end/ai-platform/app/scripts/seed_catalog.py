@@ -6,7 +6,7 @@ import asyncio
 
 from sqlmodel import select
 
-from app.db.session import async_session_factory
+from app.db import async_session_factory
 from app.models.llm_config import AIModel, AIProvider
 
 _PROVIDERS: list[dict[str, object]] = [

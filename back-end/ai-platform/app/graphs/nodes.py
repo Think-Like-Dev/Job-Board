@@ -1,13 +1,12 @@
-"""Nodes for the resume scoring graph. Services are injected as closures.
+"""Nodes and state for the resume scoring graph. Services are injected as closures.
 
 The graph follows the document pipeline:
 
-    ingest -> embed_chunks -> store_document -> (extract | manual_review)
-           -> persist_resume -> embed_job -> deterministic_scoring
-           -> evaluation -> persist_match
+    ingest -> extract -> persist_resume -> embed_job -> evaluation
+           -> deterministic_scoring -> persist_match
 
 `manual_review` is a terminal branch: a document the pipeline could not read
-well enough is kept for a human instead of being scored.
+well enough is stored for review and never scored.
 """
 
 from __future__ import annotations
@@ -31,28 +30,30 @@ from app.core.exceptions import (
 )
 from app.models.ats import CandidateJobMatch, ResumeAnalysis
 from app.schemas.ats import (
+    DeterministicScore,
     EducationEntry,
     ExperienceEntry,
+    FitAssessmentSchema,
     JobSpec,
     QualitativeEvaluationSchema,
     ResumeExtractionSchema,
 )
 from app.services.document import DocumentStore, ingest_document
 from app.services.embedding_service import EmbeddingService
+from app.services.evaluation import finalise_assessment
 from app.services.job_service import JobService, build_deterministic_job_spec
-from app.services.match_store import upsert_match
+from app.services.matching_service import upsert_match
 from app.services.orchestrator import LLMOrchestrator
 from app.services.prompts import (
     EVALUATION_SYSTEM,
     RESUME_EXTRACTION_SYSTEM,
     evaluation_user_prompt,
 )
-from app.services.scoring import DeterministicScore, score_candidate
+from app.services.scoring import score_candidate
 from app.services.text_utils import (
     clean_extraction,
     is_empty_extraction,
     render_resume_text,
-    sanitise_evaluation,
 )
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,7 @@ class ScoringState(BaseModel):
     job_spec: JobSpec | None = None
     job_vector: list[float] | None = None
     deterministic: DeterministicScore | None = None
-    qualitative: QualitativeEvaluationSchema | None = None
+    qualitative: FitAssessmentSchema | None = None
     match_id: UUID | None = None
 
 
@@ -178,13 +179,8 @@ async def _stored_evaluation(
     session: AsyncSession,
     application_id: UUID | None,
     resume_analysis_id: UUID | None,
-) -> QualitativeEvaluationSchema | None:
-    """The narrative already stored for this application and resume.
-
-    A valid narrative is reused so a re-review cannot flip `SCORED` to
-    `SCORE_ONLY` (or the reverse). An empty one is retried: it costs one call
-    and may still produce a usable assessment.
-    """
+) -> FitAssessmentSchema | None:
+    """The narrative already stored for this application and resume."""
     if application_id is None or resume_analysis_id is None:
         return None
     record = (
@@ -198,11 +194,18 @@ async def _stored_evaluation(
     if record is None or not record.qualitative:
         return None
     try:
-        evaluation = QualitativeEvaluationSchema.model_validate(record.qualitative)
+        evaluation = FitAssessmentSchema.model_validate(record.qualitative)
     except Exception:
         return None
-    evaluation = sanitise_evaluation(evaluation)
-    return evaluation if _has_narrative(evaluation) else None
+    return evaluation if _has_assessment(evaluation) else None
+
+
+def _has_assessment(evaluation: FitAssessmentSchema) -> bool:
+    return (
+        _has_narrative(evaluation)
+        or bool(evaluation.must_have_checks)
+        or bool(evaluation.nice_to_have_checks)
+    )
 
 
 def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
@@ -393,40 +396,49 @@ def build_nodes(deps: GraphDependencies) -> dict[str, Any]:
         result = score_candidate(
             state.extracted,
             state.job_spec,
-            state.chunk_vectors,
-            state.job_vector,
+            resume_text=state.resume_text,
+            assessment=state.qualitative,
+            resume_vectors=state.chunk_vectors,
+            job_vector=state.job_vector,
         )
         return {"deterministic": result}
 
     async def evaluation(state: ScoringState) -> dict[str, Any]:
-        if state.extracted is None or state.job_spec is None or state.deterministic is None:
-            raise UnreadableDocument("Evaluation requires a deterministic score first")
+        if state.extracted is None or state.job_spec is None:
+            raise UnreadableDocument("Evaluation requires an extraction and a job specification")
 
+        max_chars = min(
+            deps.settings.max_text_chars,
+            deps.settings.local_llm_max_input_chars,
+        )
         cached = await _stored_evaluation(
-            deps.session, state.application_id, state.resume_analysis_id
+            deps.session,
+            state.application_id,
+            state.resume_analysis_id,
         )
         if cached is not None:
             logger.info("Reusing the stored evaluation for application %s", state.application_id)
-            return {"qualitative": cached}
+            return {"qualitative": finalise_assessment(cached)}
 
         # No pooled connection should be held during the LLM call.
         await deps.session.rollback()
         try:
             qualitative = await deps.orchestrator.structured_output(
-                QualitativeEvaluationSchema,
+                FitAssessmentSchema,
                 system=EVALUATION_SYSTEM,
                 user=evaluation_user_prompt(
                     state.extracted,
                     state.job_spec,
-                    deps.settings.max_text_chars,
+                    state.resume_text,
+                    max_chars,
                     state.output_language,
                 ),
             )
         except NoActiveProvider, AllProvidersExhausted:
-            # The deterministic score is still valid; the run is reported as
-            # "score only" instead of "scored".
-            qualitative = QualitativeEvaluationSchema()
-        return {"qualitative": sanitise_evaluation(qualitative)}
+            # The date-based and semantic parts still produce a score; the
+            # run is reported as "score only" instead of "scored".
+            qualitative = FitAssessmentSchema()
+        return {"qualitative": finalise_assessment(qualitative)}
 
     async def persist_match(state: ScoringState) -> dict[str, Any]:
         if (

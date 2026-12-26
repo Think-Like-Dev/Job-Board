@@ -13,57 +13,11 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import Settings
 from app.models.ats import JobAnalysis
-from app.schemas.ats import JobSpec, SeniorityLevel
+from app.schemas.ats import JobSpec
 from app.services.orchestrator import LLMOrchestrator
 from app.services.prompts import JOB_ANALYSIS_SYSTEM
 
-_LEVEL_TOKENS: dict[str, int] = {
-    "intern": 0,
-    "junior": 1,
-    "mid": 2,
-    "middle": 2,
-    "senior": 3,
-    "lead": 4,
-    "staff": 4,
-    "principal": 5,
-}
-
-_LEVEL_TO_SENIORITY: dict[int, SeniorityLevel] = {
-    0: SeniorityLevel.JUNIOR,
-    1: SeniorityLevel.JUNIOR,
-    2: SeniorityLevel.MID,
-    3: SeniorityLevel.SENIOR,
-    4: SeniorityLevel.LEAD,
-    5: SeniorityLevel.LEAD,
-}
-
 _YEARS_PATTERN = re.compile(r"(\d+(?:\.\d+)?)")
-
-
-def infer_seniority(title: str, years: float | None = None) -> SeniorityLevel:
-    """Reads the seniority out of a job title, falling back to its years.
-
-    The title wins when it names a level ("Senior", "Junior", "Lead"). When it
-    does not, the stated minimum experience decides: 0-1 junior, 2-4 mid,
-    5-7 senior, 8+ lead. A job with no level and no years stays unknown rather
-    than being called senior.
-    """
-    tokens = set(re.findall(r"[a-z0-9+#.]+", (title or "").lower()))
-    for token, level in _LEVEL_TOKENS.items():
-        if token in tokens:
-            return _LEVEL_TO_SENIORITY[level]
-
-    if years is None:
-        return SeniorityLevel.UNKNOWN
-    if years >= 8:
-        return SeniorityLevel.LEAD
-    if years >= 5:
-        return SeniorityLevel.SENIOR
-    if years >= 2:
-        return SeniorityLevel.MID
-    if years >= 1:
-        return SeniorityLevel.JUNIOR
-    return SeniorityLevel.UNKNOWN
 
 
 def parse_min_years(value: str | None) -> float:
@@ -95,7 +49,6 @@ def build_deterministic_job_spec(
 
     return JobSpec(
         title=title or "",
-        seniority=infer_seniority(title, years),
         min_years_experience=years,
         must_have_skills=cleaned,
         nice_to_have_skills=[],
@@ -153,7 +106,6 @@ def _apply_requirements(
     return spec.model_copy(
         update={
             "title": resolved_title,
-            "seniority": infer_seniority(resolved_title, min_years),
             "min_years_experience": min_years,
             "must_have_skills": must_have,
             "nice_to_have_skills": nice_to_have,
@@ -200,6 +152,7 @@ class JobService:
             content_hash=content_hash,
             extracted_data=spec.model_dump(mode="json"),
             summary=spec.summary,
+            source_text=description[: self._settings.max_text_chars],
         )
         self._session.add(record)
         try:
@@ -247,6 +200,7 @@ class JobService:
             content_hash=content_hash,
             extracted_data=spec.model_dump(mode="json"),
             summary=spec.summary,
+            source_text=description[: self._settings.max_text_chars],
         )
         self._session.add(record)
         try:

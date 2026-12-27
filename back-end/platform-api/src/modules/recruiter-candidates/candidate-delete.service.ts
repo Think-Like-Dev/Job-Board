@@ -50,9 +50,7 @@ export class CandidateDeleteService {
     // The candidate row is gone, so nothing references these files except a
     // possible application snapshot; `removeIfUnreferenced` handles that and
     // removes the stored object too.
-    for (const fileId of fileIds) {
-      await this.files.removeIfUnreferenced(fileId).catch(() => undefined);
-    }
+    await this.files.removeUnreferencedFiles(fileIds);
 
     return true;
   }

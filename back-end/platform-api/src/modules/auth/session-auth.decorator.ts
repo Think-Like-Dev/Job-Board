@@ -7,6 +7,8 @@ import {
 import { SessionAuthGuard } from './session-auth.guard';
 import { SessionPrincipalGuard } from './session-principal.guard';
 import {
+  CANDIDATE_SESSION_REQUIRED,
+  INTERNAL_USER_SESSION_REQUIRED,
   SESSION_PRINCIPAL_KEY,
   type SessionPrincipalRequirement,
   type SessionPrincipalType,
@@ -57,10 +59,10 @@ function defaultForbiddenDescription(
   options: SessionAuthOptions,
 ): string | undefined {
   if (options.principalType === 'candidate') {
-    return 'Candidate session required';
+    return CANDIDATE_SESSION_REQUIRED;
   }
   if (options.principalType === 'user') {
-    return 'Internal user session required';
+    return INTERNAL_USER_SESSION_REQUIRED;
   }
   if (options.roles?.length) {
     return 'Your role is not allowed to access this resource';

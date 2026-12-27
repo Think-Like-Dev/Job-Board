@@ -4,6 +4,10 @@ import type { AuthenticatedRequest } from './auth.types';
 /** Metadata key read by `SessionPrincipalGuard`. */
 export const SESSION_PRINCIPAL_KEY = 'session:principal';
 
+/** User-facing access messages shared by guards, decorators and Swagger. */
+export const CANDIDATE_SESSION_REQUIRED = 'Candidate session required';
+export const INTERNAL_USER_SESSION_REQUIRED = 'Internal user session required';
+
 /** The two session principals supported by the auth model. */
 export type SessionPrincipalType = 'candidate' | 'user';
 

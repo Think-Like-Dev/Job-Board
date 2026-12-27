@@ -3,10 +3,10 @@ import {
   ConflictException,
   Injectable,
 } from '@nestjs/common';
-import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { randomUUID } from 'node:crypto';
 import { CandidateStatus, FileType } from '@common/constants/enums';
+import { isUniqueViolation } from '@common/persistence/database-errors';
 import type { SessionPayload } from '@modules/auth/auth.service';
 import { CandidateCertificationSchema } from '@modules/candidates/candidate-certification.schema';
 import { CandidateEducationSchema } from '@modules/candidates/candidate-education.schema';
@@ -178,9 +178,7 @@ export class CandidateCreateService {
 
       return await this.detail.get(candidateId);
     } catch (error) {
-      for (const fileId of createdFileIds) {
-        await this.files.removeIfUnreferenced(fileId).catch(() => undefined);
-      }
+      await this.files.removeUnreferencedFiles(createdFileIds);
 
       if (isUniqueViolation(error)) {
         throw new ConflictException(
@@ -237,9 +235,4 @@ function assertEndAfterStart(
       `The ${label} end date cannot be before its start date`,
     );
   }
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  if (error instanceof UniqueConstraintViolationException) return true;
-  return (error as { code?: string } | null)?.code === '23505';
 }

@@ -25,6 +25,10 @@ import {
 import { ApiJobNotFound } from '@common/decorators/api-responses.decorator';
 import { paginatedResponse, successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
+import {
+  CANDIDATE_SESSION_REQUIRED,
+  INTERNAL_USER_SESSION_REQUIRED,
+} from '@modules/auth/session-principal';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { MAX_APPLICATION_UPLOAD_BYTES } from '@modules/files/file-validation';
 import { ApplicationsService } from './applications.service';
@@ -82,7 +86,7 @@ export class JobApplicationsController {
     description:
       'Job is not accepting applications, or the candidate already applied',
   })
-  @ApiForbiddenResponse({ description: 'Candidate session required' })
+  @ApiForbiddenResponse({ description: CANDIDATE_SESSION_REQUIRED })
   async apply(
     @Param('jobId', new ParseUUIDPipe()) jobId: string,
     @Body() dto: ApplyJobDto,
@@ -113,7 +117,7 @@ export class JobApplicationsController {
   })
   @ApiOkResponse({ type: RecruiterApplicationListResponseDto })
   @ApiJobNotFound()
-  @ApiForbiddenResponse({ description: 'Internal user session required' })
+  @ApiForbiddenResponse({ description: INTERNAL_USER_SESSION_REQUIRED })
   async findByJob(
     @Param('jobId', new ParseUUIDPipe()) jobId: string,
     @Query() query: JobApplicationsQueryDto,

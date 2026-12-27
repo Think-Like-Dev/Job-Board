@@ -4,12 +4,12 @@ import { ApplicationStatus } from '@common/constants/enums';
 import { AiScoringProjectionService } from '@modules/ai-scoring/ai-scoring-projection.service';
 import { FilesService } from '@modules/files/files.service';
 import { JobSchema } from '@modules/jobs/job.schema';
-import { ROUTING_APPLICATION_SUBMITTED } from '@modules/messaging/messaging.constants';
 import { OutboxService } from '@modules/messaging/outbox.service';
 import { ProfileReadService } from '@modules/profiles/profile-read.service';
 import type { ProfileView } from '@modules/profiles/profile.types';
 import { Application, ApplicationSchema } from './application.schema';
 import { buildApplicationScoringEvent } from './application-scoring-request';
+import { enqueueApplicationScoring } from './application-scoring-enqueue';
 
 /** What a re-review request did. */
 export interface AiReviewOutcome {
@@ -107,19 +107,13 @@ export class ApplicationAiReviewService {
 
     await this.em.transactional(async (txEm) => {
       for (const item of prepared) {
-        this.outbox.enqueue(txEm, {
-          aggregateType: 'application',
-          aggregateId: item.application.id,
-          eventType: 'application.submitted',
-          routingKey: ROUTING_APPLICATION_SUBMITTED,
-          payload: item.payload as unknown as Record<string, unknown>,
-        });
-
-        await this.aiScoring.markPending(txEm, {
-          id: item.application.id,
-          candidateId: item.application.candidateId,
-          jobId: item.application.jobId,
-        });
+        await enqueueApplicationScoring(
+          txEm,
+          this.outbox,
+          this.aiScoring,
+          item.application,
+          item.payload,
+        );
       }
     });
 

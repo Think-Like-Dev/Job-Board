@@ -5,19 +5,12 @@ import {
   OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { type EntityManager } from '@mikro-orm/core';
+import { LockMode, QueryOrder, raw } from '@mikro-orm/core';
 import { EntityManager as PostgreSqlEntityManager } from '@mikro-orm/postgresql';
 import type { AppConfig } from '@src/config/configuration';
 import { OutboxStatus } from '@common/constants/enums';
+import { OutboxEventSchema, type OutboxEvent } from './outbox.schema';
 import { RabbitMqPublisher } from './rabbitmq.publisher';
-
-/** One unpublished outbox row, as claimed by the relay. */
-interface ClaimedEvent {
-  id: string;
-  routing_key: string;
-  payload: Record<string, unknown>;
-  attempts: number;
-}
 
 /** Longest a failed event waits before the next attempt. */
 const MAX_BACKOFF_SECONDS = 300;
@@ -81,13 +74,16 @@ export class OutboxRelayService
 
         for (const event of claimed) {
           try {
-            await this.publisher.publish(event.routing_key, event.payload);
-            await txEm.execute(
-              `UPDATE "event_outbox"
-                  SET "status" = ?, "published_at" = now(), "last_error" = NULL
-                WHERE "id" = ?`,
-              [OutboxStatus.PUBLISHED, event.id],
-            );
+            await this.publisher.publish(event.routingKey, event.payload);
+            await txEm
+              .createQueryBuilder(OutboxEventSchema)
+              .update({
+                status: OutboxStatus.PUBLISHED,
+                publishedAt: raw('now()'),
+                lastError: null,
+              })
+              .where({ id: event.id })
+              .execute();
             published += 1;
           } catch (error) {
             await this.defer(txEm, event, error, maxPublishAttempts);
@@ -107,24 +103,26 @@ export class OutboxRelayService
   }
 
   private async claim(
-    em: EntityManager,
+    em: PostgreSqlEntityManager,
     limit: number,
-  ): Promise<ClaimedEvent[]> {
-    const rows = (await em.getConnection().execute(
-      `SELECT "id", "routing_key", "payload", "attempts"
-         FROM "event_outbox"
-        WHERE "status" = ? AND "next_attempt_at" <= now()
-        ORDER BY "created_at"
-        LIMIT ?
-        FOR UPDATE SKIP LOCKED`,
-      [OutboxStatus.PENDING, limit],
-    )) as ClaimedEvent[];
-    return rows;
+  ): Promise<OutboxEvent[]> {
+    return em.find(
+      OutboxEventSchema,
+      {
+        status: OutboxStatus.PENDING,
+        nextAttemptAt: { $lte: raw('now()') },
+      },
+      {
+        orderBy: { createdAt: QueryOrder.ASC },
+        limit,
+        lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE,
+      },
+    );
   }
 
   private async defer(
-    em: EntityManager,
-    event: ClaimedEvent,
+    em: PostgreSqlEntityManager,
+    event: OutboxEvent,
     error: unknown,
     maxAttempts: number,
   ): Promise<void> {
@@ -133,29 +131,24 @@ export class OutboxRelayService
     const dead = attempts >= maxAttempts;
     const delaySeconds = Math.min(2 ** attempts, MAX_BACKOFF_SECONDS);
 
-    await em.getConnection().execute(
-      `UPDATE "event_outbox"
-          SET "attempts" = ?,
-              "status" = ?,
-              "last_error" = ?,
-              "next_attempt_at" = now() + (? * interval '1 second')
-        WHERE "id" = ?`,
-      [
+    await em
+      .createQueryBuilder(OutboxEventSchema)
+      .update({
         attempts,
-        dead ? OutboxStatus.FAILED : OutboxStatus.PENDING,
-        message.slice(0, 2_000),
-        delaySeconds,
-        event.id,
-      ],
-    );
+        status: dead ? OutboxStatus.FAILED : OutboxStatus.PENDING,
+        lastError: message.slice(0, 2_000),
+        nextAttemptAt: raw("now() + (? * interval '1 second')", [delaySeconds]),
+      })
+      .where({ id: event.id })
+      .execute();
 
     if (dead) {
       this.logger.error(
-        `Outbox event ${event.id} (${event.routing_key}) failed permanently after ${attempts} attempts: ${message}`,
+        `Outbox event ${event.id} (${event.routingKey}) failed permanently after ${attempts} attempts: ${message}`,
       );
     } else {
       this.logger.warn(
-        `Outbox event ${event.id} (${event.routing_key}) not published (attempt ${attempts}): ${message}`,
+        `Outbox event ${event.id} (${event.routingKey}) not published (attempt ${attempts}): ${message}`,
       );
     }
   }

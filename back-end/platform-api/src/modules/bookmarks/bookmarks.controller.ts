@@ -18,6 +18,7 @@ import {
 import { ApiJobNotFound } from '@common/decorators/api-responses.decorator';
 import { successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
+import { CANDIDATE_SESSION_REQUIRED } from '@modules/auth/session-principal';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { toPublicJobSummaryDto } from '@modules/jobs/job.presenter';
 import {
@@ -35,7 +36,7 @@ export class BookmarksController {
   @Get()
   @ApiOperation({ summary: "List the candidate's saved jobs" })
   @ApiOkResponse({ type: BookmarkListResponseDto })
-  @ApiForbiddenResponse({ description: 'Candidate session required' })
+  @ApiForbiddenResponse({ description: CANDIDATE_SESSION_REQUIRED })
   async findAll(
     @Req() req: AuthenticatedRequest,
   ): Promise<BookmarkListResponseDto> {
@@ -52,7 +53,7 @@ export class BookmarksController {
   @ApiOperation({ summary: 'Save a job for later (idempotent)' })
   @ApiOkResponse({ type: BookmarkResponseDto })
   @ApiJobNotFound()
-  @ApiForbiddenResponse({ description: 'Candidate session required' })
+  @ApiForbiddenResponse({ description: CANDIDATE_SESSION_REQUIRED })
   async add(
     @Param('jobId', new ParseUUIDPipe()) jobId: string,
     @Req() req: AuthenticatedRequest,
@@ -65,7 +66,7 @@ export class BookmarksController {
   @Delete(':jobId')
   @ApiOperation({ summary: 'Remove a saved job (idempotent)' })
   @ApiOkResponse({ type: BookmarkResponseDto })
-  @ApiForbiddenResponse({ description: 'Candidate session required' })
+  @ApiForbiddenResponse({ description: CANDIDATE_SESSION_REQUIRED })
   async remove(
     @Param('jobId', new ParseUUIDPipe()) jobId: string,
     @Req() req: AuthenticatedRequest,

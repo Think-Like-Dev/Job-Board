@@ -6,12 +6,7 @@ import {
 import { LockMode, type EntityManager } from '@mikro-orm/core';
 import { EntityManager as PostgreSqlEntityManager } from '@mikro-orm/postgresql';
 import { FileType } from '@common/constants/enums';
-import {
-  markDeleted,
-  markRestored,
-  type SoftDeletable,
-} from '@common/persistence/soft-delete';
-import { indexById } from '@common/utils/query';
+import { markDeleted, markRestored } from '@common/persistence/soft-delete';
 import { CandidateCertificationSchema } from '@modules/candidates/candidate-certification.schema';
 import { CandidateEducationSchema } from '@modules/candidates/candidate-education.schema';
 import { CandidateExperienceSchema } from '@modules/candidates/candidate-experience.schema';
@@ -32,6 +27,7 @@ import type {
 import { ProfileReadService } from './profile-read.service';
 import { ProfileRescoreService } from './profile-rescore.service';
 import { ProfileSnapshotService } from './profile-snapshot.service';
+import { syncProfileCollection } from './profile-collection-sync';
 import type { ProfileView } from './profile.types';
 
 export interface CentralDocumentChanges {
@@ -263,50 +259,23 @@ export class ProfileWriteService {
     items: EducationItemDto[],
   ): Promise<void> {
     const existing = await em.find(CandidateEducationSchema, { candidateId });
-    const byId = indexById(existing);
-    const keep = new Set<string>();
 
-    for (const item of items) {
-      assertDateRange(item.startDate, item.endDate ?? null, 'education');
-      const gpa =
-        item.gpa === undefined || item.gpa === null ? null : String(item.gpa);
-
-      if (item.id) {
-        const row = byId.get(item.id);
-        if (!row) {
-          throw new BadRequestException('Education entry not found');
-        }
-        row.institution = item.institution;
-        row.degree = item.degree;
-        row.fieldOfStudy = item.fieldOfStudy;
-        row.startDate = item.startDate;
-        row.endDate = item.endDate ?? null;
-        row.grade = item.grade ?? null;
-        row.gpa = gpa;
-        row.additionalDetails = item.additionalDetails ?? null;
-        row.updatedAt = new Date();
-        keep.add(row.id);
-        continue;
-      }
-
-      const row = em.create(CandidateEducationSchema, {
-        candidateId,
-        institution: item.institution,
-        degree: item.degree,
-        fieldOfStudy: item.fieldOfStudy,
-        startDate: item.startDate,
-        endDate: item.endDate ?? null,
-        grade: item.grade ?? null,
-        gpa,
-        additionalDetails: item.additionalDetails ?? null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-      em.persist(row);
-      keep.add(row.id);
-    }
-
-    markMissingDeleted(existing, keep);
+    syncProfileCollection({
+      em,
+      existing,
+      items,
+      notFoundMessage: 'Education entry not found',
+      validate: (item) =>
+        assertDateRange(item.startDate, item.endDate ?? null, 'education'),
+      update: (row, item) => Object.assign(row, educationValues(item)),
+      create: (item) =>
+        em.create(CandidateEducationSchema, {
+          candidateId,
+          ...educationValues(item),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }),
+    });
   }
 
   private async syncExperience(
@@ -315,44 +284,23 @@ export class ProfileWriteService {
     items: ExperienceItemDto[],
   ): Promise<void> {
     const existing = await em.find(CandidateExperienceSchema, { candidateId });
-    const byId = indexById(existing);
-    const keep = new Set<string>();
 
-    for (const item of items) {
-      assertDateRange(item.startDate, item.endDate ?? null, 'experience');
-
-      if (item.id) {
-        const row = byId.get(item.id);
-        if (!row) {
-          throw new BadRequestException('Experience entry not found');
-        }
-        row.companyName = item.companyName;
-        row.jobTitle = item.jobTitle;
-        row.startDate = item.startDate;
-        row.endDate = item.endDate ?? null;
-        row.salary = item.salary ?? null;
-        row.description = item.description ?? null;
-        row.updatedAt = new Date();
-        keep.add(row.id);
-        continue;
-      }
-
-      const row = em.create(CandidateExperienceSchema, {
-        candidateId,
-        companyName: item.companyName,
-        jobTitle: item.jobTitle,
-        startDate: item.startDate,
-        endDate: item.endDate ?? null,
-        salary: item.salary ?? null,
-        description: item.description ?? null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-      em.persist(row);
-      keep.add(row.id);
-    }
-
-    markMissingDeleted(existing, keep);
+    syncProfileCollection({
+      em,
+      existing,
+      items,
+      notFoundMessage: 'Experience entry not found',
+      validate: (item) =>
+        assertDateRange(item.startDate, item.endDate ?? null, 'experience'),
+      update: (row, item) => Object.assign(row, experienceValues(item)),
+      create: (item) =>
+        em.create(CandidateExperienceSchema, {
+          candidateId,
+          ...experienceValues(item),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }),
+    });
   }
 
   private async syncSkills(
@@ -403,8 +351,6 @@ export class ProfileWriteService {
     const existing = await em.find(CandidateCertificationSchema, {
       candidateId,
     });
-    const byId = indexById(existing);
-    const keep = new Set<string>();
 
     const skillIds = [
       ...new Set(
@@ -415,52 +361,32 @@ export class ProfileWriteService {
     ];
     await this.assertSkillsExist(em, skillIds);
 
-    for (const item of items) {
-      if (!item.credentialUrl && !item.fileId) {
-        throw new BadRequestException(
-          'A certification needs a credential URL or a soft copy',
-        );
-      }
-      assertDateRange(
-        item.issueDate ?? null,
-        item.expiryDate ?? null,
-        'certification',
-      );
-
-      if (item.id) {
-        const row = byId.get(item.id);
-        if (!row) {
-          throw new BadRequestException('Certification entry not found');
+    syncProfileCollection({
+      em,
+      existing,
+      items,
+      notFoundMessage: 'Certification entry not found',
+      validate: (item) => {
+        if (!item.credentialUrl && !item.fileId) {
+          throw new BadRequestException(
+            'A certification needs a credential URL or a soft copy',
+          );
         }
-        row.title = item.title;
-        row.issuer = item.issuer ?? null;
-        row.skillId = item.skillId ?? null;
-        row.credentialUrl = item.credentialUrl ?? null;
-        row.fileId = item.fileId ?? null;
-        row.issueDate = item.issueDate ?? null;
-        row.expiryDate = item.expiryDate ?? null;
-        row.updatedAt = new Date();
-        keep.add(row.id);
-        continue;
-      }
-
-      const row = em.create(CandidateCertificationSchema, {
-        candidateId,
-        title: item.title,
-        issuer: item.issuer ?? null,
-        skillId: item.skillId ?? null,
-        credentialUrl: item.credentialUrl ?? null,
-        fileId: item.fileId ?? null,
-        issueDate: item.issueDate ?? null,
-        expiryDate: item.expiryDate ?? null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-      em.persist(row);
-      keep.add(row.id);
-    }
-
-    markMissingDeleted(existing, keep);
+        assertDateRange(
+          item.issueDate ?? null,
+          item.expiryDate ?? null,
+          'certification',
+        );
+      },
+      update: (row, item) => Object.assign(row, certificationValues(item)),
+      create: (item) =>
+        em.create(CandidateCertificationSchema, {
+          candidateId,
+          ...certificationValues(item),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }),
+    });
   }
 
   private async assertSkillsExist(
@@ -579,15 +505,44 @@ function assignScalars(candidate: Candidate, dto: UpdateProfileDto): void {
   }
 }
 
-function markMissingDeleted<Row extends { id: string } & SoftDeletable>(
-  existing: Row[],
-  keep: Set<string>,
-): void {
-  for (const row of existing) {
-    if (!keep.has(row.id)) {
-      markDeleted(row);
-    }
-  }
+function gpaColumn(gpa: EducationItemDto['gpa']): string | null {
+  return gpa === undefined || gpa === null ? null : String(gpa);
+}
+
+function educationValues(item: EducationItemDto) {
+  return {
+    institution: item.institution,
+    degree: item.degree,
+    fieldOfStudy: item.fieldOfStudy,
+    startDate: item.startDate,
+    endDate: item.endDate ?? null,
+    grade: item.grade ?? null,
+    gpa: gpaColumn(item.gpa),
+    additionalDetails: item.additionalDetails ?? null,
+  };
+}
+
+function experienceValues(item: ExperienceItemDto) {
+  return {
+    companyName: item.companyName,
+    jobTitle: item.jobTitle,
+    startDate: item.startDate,
+    endDate: item.endDate ?? null,
+    salary: item.salary ?? null,
+    description: item.description ?? null,
+  };
+}
+
+function certificationValues(item: CertificationItemDto) {
+  return {
+    title: item.title,
+    issuer: item.issuer ?? null,
+    skillId: item.skillId ?? null,
+    credentialUrl: item.credentialUrl ?? null,
+    fileId: item.fileId ?? null,
+    issueDate: item.issueDate ?? null,
+    expiryDate: item.expiryDate ?? null,
+  };
 }
 
 function assertDateRange(

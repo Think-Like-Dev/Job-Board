@@ -6,14 +6,10 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import {
-  DriverException,
-  UniqueConstraintViolationException,
-  type EntityManager,
-  type FilterQuery,
-} from '@mikro-orm/core';
+import { type EntityManager, type FilterQuery } from '@mikro-orm/core';
 import { EntityRepository } from '@mikro-orm/postgresql';
 import { ApplicationStatus, FileType } from '@common/constants/enums';
+import { isUniqueViolation } from '@common/persistence/database-errors';
 import type { IPaginatedResult } from '@common/interfaces/paginated-result.interface';
 import { mapPaginatedResult } from '@common/utils/pagination';
 import type { SessionPayload } from '@modules/auth/auth.service';
@@ -26,10 +22,7 @@ import { assertUploadMatchesType } from '@modules/files/file-validation';
 import { FilesService } from '@modules/files/files.service';
 import { JobsService } from '@modules/jobs/jobs.service';
 import type { Job } from '@modules/jobs/job.schema';
-import {
-  ROUTING_APPLICATION_CANCELLED,
-  ROUTING_APPLICATION_SUBMITTED,
-} from '@modules/messaging/messaging.constants';
+import { ROUTING_APPLICATION_CANCELLED } from '@modules/messaging/messaging.constants';
 import { OutboxService } from '@modules/messaging/outbox.service';
 import { AiScoringProjectionService } from '@modules/ai-scoring/ai-scoring-projection.service';
 import { ProfileReadService } from '@modules/profiles/profile-read.service';
@@ -49,6 +42,7 @@ import {
 import { Application, ApplicationSchema } from './application.schema';
 import { ApplicationStatusHistorySchema } from './application-status-history.schema';
 import { buildApplicationScoringEvent } from './application-scoring-request';
+import { enqueueApplicationScoring } from './application-scoring-enqueue';
 import type { ApplyJobDto } from './dto/apply-job.dto';
 import type { CandidateApplicationsQueryDto } from './dto/application-query.dto';
 import type {
@@ -183,7 +177,7 @@ export class ApplicationsService {
       );
     } catch (error) {
       if (!committed) {
-        await this.cleanupCreatedFiles(createdFileIds);
+        await this.filesService.removeUnreferencedFiles(createdFileIds);
       }
       if (isUniqueViolation(error)) {
         throw new ConflictException('Already applied for this job');
@@ -616,22 +610,13 @@ export class ApplicationsService {
       profile,
     );
 
-    this.outboxService.enqueue(txEm, {
-      aggregateType: 'application',
-      aggregateId: application.id,
-      eventType: 'application.submitted',
-      routingKey: ROUTING_APPLICATION_SUBMITTED,
-      payload: payload as unknown as Record<string, unknown>,
-    });
-
-    // The recruiter sees the score as "waiting" from this moment on. The row
-    // is written in the same transaction, so a score can never be announced
-    // for an application the recruiter never heard about.
-    await this.aiScoring.markPending(txEm, {
-      id: application.id,
-      candidateId,
-      jobId: application.jobId,
-    });
+    await enqueueApplicationScoring(
+      txEm,
+      this.outboxService,
+      this.aiScoring,
+      application,
+      payload,
+    );
   }
 
   private recordHistory(
@@ -684,29 +669,9 @@ export class ApplicationsService {
         ),
       ];
 
-      await Promise.allSettled(
-        candidates.map((fileId) =>
-          this.filesService.removeIfUnreferenced(fileId),
-        ),
-      );
+      await this.filesService.removeUnreferencedFiles(candidates);
     } catch {
       // Cleanup is best-effort; the application was already committed.
     }
   }
-
-  private async cleanupCreatedFiles(fileIds: string[]): Promise<void> {
-    await Promise.allSettled(
-      fileIds.map((fileId) => this.filesService.removeIfUnreferenced(fileId)),
-    );
-  }
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  if (error instanceof UniqueConstraintViolationException) {
-    return true;
-  }
-  if (!(error instanceof DriverException)) {
-    return false;
-  }
-  return error.code === '23505';
 }

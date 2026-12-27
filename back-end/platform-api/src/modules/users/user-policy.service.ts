@@ -12,7 +12,8 @@ import type { User } from './user.schema';
  * move to data along with the permission registry.
  *
  * Current matrix:
- *  - ADMIN: every internal user, any role/status, minus demoting the last admin.
+ *  - ADMIN: every internal user, any role/status, minus suspending themselves
+ *    and demoting or suspending the last active admin.
  *  - RECRUITER: may invite and manage hiring managers; may read every hiring
  *    manager (company scoping arrives with organisations); may update only
  *    profile fields, never role/status, and never another recruiter or admin.
@@ -87,6 +88,13 @@ export class UserPolicyService {
     const touchesRoleOrStatus =
       dto.role !== undefined || dto.status !== undefined;
 
+    if (
+      actor.principalId === target.id &&
+      dto.status === UserStatus.SUSPENDED
+    ) {
+      throw new ForbiddenException('You cannot suspend your own account');
+    }
+
     if ((actor.role as UserRole) === UserRole.ADMIN) {
       const demoting =
         target.role === UserRole.ADMIN &&
@@ -94,7 +102,7 @@ export class UserPolicyService {
           (dto.status !== undefined && dto.status !== UserStatus.ACTIVE));
       if (demoting && otherActiveAdmins === 0) {
         throw new ForbiddenException(
-          'The last administrator cannot be demoted',
+          'The last administrator cannot be demoted or suspended',
         );
       }
       return;

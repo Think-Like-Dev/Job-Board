@@ -3,20 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { ArrowRightIcon, Loader2, XIcon } from "lucide-react";
 
 import { Button } from "@ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@ui/dialog";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@ui/sheet";
 
 import { useGetCandidate } from "@/api/hooks/useCandidates";
 import type { DocumentViewerTarget } from "@/components/common/DocumentViewerPanel";
@@ -46,16 +34,14 @@ export function CandidateOverviewDialog({
   const { data, isLoading, isError } = useGetCandidate(candidateId);
   const candidate = data?.data;
 
-  const fullName = [candidate?.firstName, candidate?.lastName]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
+  const fullName = [candidate?.firstName, candidate?.lastName].filter(Boolean).join(" ").trim();
   const title = fullName || t("common.candidateOverview");
   const description = candidate?.email ?? t("candidate.overview.loading");
 
   const footer = (
     <Button
       type="button"
+      variant="secondary"
       onClick={() => {
         if (!candidateId) return;
         onClose();
@@ -74,20 +60,15 @@ export function CandidateOverviewDialog({
     </div>
   ) : isError || !candidate ? (
     <div className="flex min-h-40 flex-col items-center justify-center gap-1 text-center">
-      <p className="text-sm font-medium">
-        {t("candidate.overview.loadFailedTitle")}
-      </p>
-      <p className="text-sm text-muted-foreground">
-        {t("common.candidateUnavailable")}
-      </p>
+      <p className="text-sm font-medium">{t("candidate.overview.loadFailedTitle")}</p>
+      <p className="text-sm text-muted-foreground">{t("common.candidateUnavailable")}</p>
     </div>
   ) : (
     <CandidateOverview
       candidate={candidate}
       onViewDocument={
         onViewDocument
-          ? (fileId, fileName) =>
-              onViewDocument({ fileId, fileName: fileName ?? undefined })
+          ? (fileId, fileName) => onViewDocument({ fileId, fileName: fileName ?? undefined })
           : undefined
       }
     />
@@ -109,9 +90,7 @@ export function CandidateOverviewDialog({
           <div className="flex shrink-0 items-start justify-between gap-3 border-b p-4">
             <SheetHeader className="min-w-0 p-0">
               <SheetTitle className="truncate">{title}</SheetTitle>
-              <SheetDescription className="truncate">
-                {description}
-              </SheetDescription>
+              <SheetDescription className="truncate">{description}</SheetDescription>
             </SheetHeader>
             <Button
               type="button"
@@ -124,9 +103,7 @@ export function CandidateOverviewDialog({
             </Button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">{body}</div>
-          <div className="flex shrink-0 justify-end border-t p-4">
-            {footer}
-          </div>
+          <div className="flex shrink-0 justify-end border-t p-4">{footer}</div>
         </SheetContent>
       </Sheet>
     );
@@ -146,9 +123,7 @@ export function CandidateOverviewDialog({
         <div className="flex shrink-0 items-start justify-between gap-3 border-b p-4">
           <DialogHeader className="min-w-0">
             <DialogTitle className="truncate">{title}</DialogTitle>
-            <DialogDescription className="truncate">
-              {description}
-            </DialogDescription>
+            <DialogDescription className="truncate">{description}</DialogDescription>
           </DialogHeader>
           <Button
             type="button"
@@ -161,9 +136,7 @@ export function CandidateOverviewDialog({
           </Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">{body}</div>
-        <div className="flex shrink-0 justify-end border-t bg-muted/50 p-4">
-          {footer}
-        </div>
+        <div className="flex shrink-0 justify-end border-t bg-muted/50 p-4">{footer}</div>
       </DialogContent>
     </Dialog>
   );

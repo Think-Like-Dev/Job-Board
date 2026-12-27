@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
@@ -16,21 +17,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@ui/alert-dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ui/table";
 
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
@@ -42,6 +30,7 @@ import {
 import { usePermissions } from "@/permissions/usePermissions";
 import { PERMISSIONS } from "@/permissions/permissions";
 import { UserStatus, type TeamMember } from "@/types/team.types";
+import type { RootState } from "@/store";
 import { InviteMemberDialog } from "./components/InviteMemberDialog";
 
 const PAGE_SIZE = 10;
@@ -56,6 +45,7 @@ function statusVariant(status: UserStatus) {
 const Team = () => {
   const { t } = useTranslation();
   const { can } = usePermissions();
+  const currentUserId = useSelector((state: RootState) => state.auth.user?.id);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<string>("ALL");
@@ -104,10 +94,7 @@ const Team = () => {
       {
         id: member.id,
         payload: {
-          status:
-            member.status === UserStatus.ACTIVE
-              ? UserStatus.SUSPENDED
-              : UserStatus.ACTIVE,
+          status: member.status === UserStatus.ACTIVE ? UserStatus.SUSPENDED : UserStatus.ACTIVE,
         },
       },
       {
@@ -122,9 +109,7 @@ const Team = () => {
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">{t("team.title")}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t("team.subtitle")}
-          </p>
+          <p className="text-sm text-muted-foreground">{t("team.subtitle")}</p>
         </div>
         {canInvite && (
           <Button onClick={() => setInviteOpen(true)}>
@@ -157,15 +142,9 @@ const Team = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="ALL">{t("common.allStatuses")}</SelectItem>
-            <SelectItem value={UserStatus.INVITED}>
-              {t("team.statusInvited")}
-            </SelectItem>
-            <SelectItem value={UserStatus.ACTIVE}>
-              {t("team.statusActive")}
-            </SelectItem>
-            <SelectItem value={UserStatus.SUSPENDED}>
-              {t("team.statusSuspended")}
-            </SelectItem>
+            <SelectItem value={UserStatus.INVITED}>{t("team.statusInvited")}</SelectItem>
+            <SelectItem value={UserStatus.ACTIVE}>{t("team.statusActive")}</SelectItem>
+            <SelectItem value={UserStatus.SUSPENDED}>{t("team.statusSuspended")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -177,16 +156,13 @@ const Team = () => {
               <TableHead>{t("team.columnMember")}</TableHead>
               <TableHead>{t("common.role")}</TableHead>
               <TableHead>{t("common.status")}</TableHead>
-              <TableHead>{t("team.columnInvited")}</TableHead>
-              <TableHead className="text-right">
-                {t("common.actions")}
-              </TableHead>
+              <TableHead className="text-right">{t("common.actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-8">
+                <TableCell colSpan={4} className="text-center py-8">
                   {t("common.loading")}
                 </TableCell>
               </TableRow>
@@ -194,7 +170,7 @@ const Team = () => {
 
             {!isLoading && isError && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-8">
+                <TableCell colSpan={4} className="text-center py-8">
                   <p className="mb-2">{t("team.loadError")}</p>
                   <Button variant="outline" onClick={() => void refetch()}>
                     {t("common.retry")}
@@ -205,7 +181,7 @@ const Team = () => {
 
             {!isLoading && !isError && data?.data.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-8">
+                <TableCell colSpan={4} className="text-center py-8">
                   {t("team.empty")}
                 </TableCell>
               </TableRow>
@@ -213,68 +189,63 @@ const Team = () => {
 
             {!isLoading &&
               !isError &&
-              data?.data.map((member) => (
-                <TableRow key={member.id}>
-                  <TableCell>
-                    <div className="font-medium">
-                      {member.name ||
-                        [member.firstName, member.lastName]
-                          .filter(Boolean)
-                          .join(" ") ||
-                        "—"}
-                    </div>
-                    <div className="text-sm text-muted-foreground">
-                      {member.email}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    {member.role
-                      ? t(`team.role_${member.role}`)
-                      : t("team.role_unknown")}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={statusVariant(member.status)}>
-                      {t(`team.status_${member.status}`)}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {member.invitedAt
-                      ? new Date(member.invitedAt).toLocaleDateString()
-                      : "—"}
-                    {member.status === UserStatus.INVITED && (
-                      <span className="ml-1">
-                        ({member.inviteSendCount}/3)
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      {member.status === UserStatus.INVITED && canInvite && (
-                        <>
+              data?.data.map((member) => {
+                const isSelf = member.id === currentUserId;
+                return (
+                  <TableRow key={member.id}>
+                    <TableCell>
+                      <div className="font-medium">
+                        {member.name ||
+                          [member.firstName, member.lastName].filter(Boolean).join(" ") ||
+                          "—"}
+                      </div>
+                      <div className="text-sm text-muted-foreground">{member.email}</div>
+                    </TableCell>
+                    <TableCell>
+                      {member.role ? t(`team.role_${member.role}`) : t("team.role_unknown")}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col items-start gap-1">
+                        <Badge variant={statusVariant(member.status)}>
+                          {t(`team.status_${member.status}`)}
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">
+                          {member.invitedAt ? new Date(member.invitedAt).toLocaleDateString() : "—"}
+                          {member.status === UserStatus.INVITED && (
+                            <span className="ml-1">({member.inviteSendCount}/3)</span>
+                          )}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-2">
+                        {member.status === UserStatus.INVITED && canInvite && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={resend.isPending}
+                              onClick={() => onResend(member)}
+                            >
+                              {t("team.resend")}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              disabled={removeInvitation.isPending}
+                              onClick={() => setPendingDelete(member)}
+                            >
+                              <Trash2Icon className="size-4" />
+                              {t("team.deleteInvitation")}
+                            </Button>
+                          </>
+                        )}
+                        {member.status !== UserStatus.INVITED && canManageStatus && !isSelf && (
                           <Button
                             size="sm"
-                            variant="outline"
-                            disabled={resend.isPending}
-                            onClick={() => onResend(member)}
-                          >
-                            {t("team.resend")}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            disabled={removeInvitation.isPending}
-                            onClick={() => setPendingDelete(member)}
-                          >
-                            <Trash2Icon className="size-4" />
-                            {t("team.deleteInvitation")}
-                          </Button>
-                        </>
-                      )}
-                      {member.status !== UserStatus.INVITED &&
-                        canManageStatus && (
-                          <Button
-                            size="sm"
-                            variant="outline"
+                            variant={
+                              member.status == UserStatus.ACTIVE ? "destructive" : "secondary"
+                            }
                             disabled={update.isPending}
                             onClick={() => onToggleStatus(member)}
                           >
@@ -283,16 +254,14 @@ const Team = () => {
                               : t("team.activate")}
                           </Button>
                         )}
-                      {member.status !== UserStatus.INVITED &&
-                        !canManageStatus && (
-                          <span className="text-sm text-muted-foreground">
-                            —
-                          </span>
+                        {member.status !== UserStatus.INVITED && (!canManageStatus || isSelf) && (
+                          <span className="text-sm text-muted-foreground">—</span>
                         )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
           </TableBody>
         </Table>
       </div>
@@ -332,9 +301,7 @@ const Team = () => {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("team.deleteInvitationTitle")}
-            </AlertDialogTitle>
+            <AlertDialogTitle>{t("team.deleteInvitationTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDelete
                 ? t("team.deleteInvitationDescription", {
@@ -352,9 +319,7 @@ const Team = () => {
               onClick={onConfirmDelete}
               disabled={removeInvitation.isPending}
             >
-              {removeInvitation.isPending
-                ? t("common.deleting")
-                : t("team.deleteInvitation")}
+              {removeInvitation.isPending ? t("common.deleting") : t("team.deleteInvitation")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

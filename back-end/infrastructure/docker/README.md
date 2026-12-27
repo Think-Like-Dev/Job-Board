@@ -107,7 +107,7 @@ no shell config is modified**. `./dk` just forwards to that script:
 ```sh
 ./dk doctor          # docker CLI/daemon/compose, git, node, pnpm, uv, env files
 ./dk setup           # env/.env.local from the template + host dependencies
-./dk init:dev        # infra -> build -> migrate (api+ai) -> seed (api+ai) -> garage -> APIs
+./dk init:dev        # infra (incl. Garage) -> build -> migrate (api+ai) -> seed (api+ai) -> APIs
 ```
 
 Every action accepts the `action:env` form, e.g. `./dk run:dev`, `./dk migrate:staging`,
@@ -160,13 +160,13 @@ All commands below are prefixed with `./dk`:
 | `setup` | — | — | none | create `env/.env.local` if missing + `pnpm install` in both front-ends and `platform-api`, `uv sync` |
 | `doctor` | — | — | none | check docker CLI/daemon/compose, git, node, pnpm, uv and both env files |
 | `build` | `build:dev` | `build:staging` | api, ai, all, `<image service>` | build images |
-| `infra` | `infra:dev` | `infra:staging` | api, ai, all, `<service>` | start datastores |
-| `up` | `up:dev` | `up:staging` | api, ai, all | start application containers |
+| `infra` | `infra:dev` | `infra:staging` | api, ai, all, `<service>` | start all datastores + Garage (`garage-init`) |
+| `up` | `up:dev` | `up:staging` | api, ai, all | start application containers (brings their infra dependencies, including Garage) |
 | `recreate` | `recreate:dev` | `recreate:staging` | api, ai, all | recreate application containers from the current image |
 | `migrate` | `migrate:dev` | `migrate:staging` | api, ai, all | run migrations |
 | `seed` | `seed:dev` | `seed:staging` | api, ai, all | run seeders |
 | `run` | `run:dev` | `run:staging` | none | start the whole stack |
-| `init` | `init:dev` | `init:staging` | none | infra → build → migrate → seed → garage → run |
+| `init` | `init:dev` | `init:staging` | none | infra (incl. Garage) → build → migrate → seed → run |
 | `garage` | `garage:dev` | `garage:staging` | none | start Garage + `garage-init` |
 | `debug` | `debug:dev` | `debug:staging` | none | start pgAdmin, RedisInsight, Garage Web UI (profile `debug`) |
 | `stop` | `stop:dev` | `stop:staging` | `--volumes` | remove containers, keep volumes |
@@ -211,12 +211,15 @@ Behaviour worth knowing:
 
 ### 2.1 First run, in order
 
-Start the datastores (two Postgres instances, Redis, RabbitMQ). The APIs will not come up
-correctly before this, so do it explicitly the first time:
+Start all infrastructure (two Postgres instances, Redis, RabbitMQ, Garage + `garage-init`).
+The APIs will not come up correctly before this, so do it explicitly the first time:
 
 ```sh
-docker compose --env-file ./env/.env.local up -d postgres ai-postgres redis rabbitmq
+docker compose --env-file ./env/.env.local up -d postgres ai-postgres redis rabbitmq garage garage-init
 ```
+
+`./dk infra:dev` runs this same set, and `./dk up:dev` also starts Garage through the APIs'
+compose dependencies.
 
 Build the **development** images (source is bind-mounted, dependencies are baked in):
 
@@ -240,8 +243,9 @@ docker compose --env-file ./env/.env.local --profile seed run --rm ai-seed
 
 The seeders are idempotent and skip existing rows, so re-running them is safe.
 
-Bootstrap Garage (object storage) once per volume. `garage-init` assigns the node layout,
-imports the S3 key, creates the bucket and grants access:
+Garage is included in the infrastructure step above. `garage-init` is one-shot per volume: it
+assigns the node layout, imports the S3 key, creates the bucket and grants access. If you
+started Garage without it, run the same service again (safe to re-run) and check its logs:
 
 ```sh
 docker compose --env-file ./env/.env.local up -d garage garage-init
@@ -338,10 +342,10 @@ Build the images first; migration and seed reuse the same tags:
 docker compose --env-file ./env/.env.staging build platform-api ai-platform
 ```
 
-Start infrastructure:
+Start infrastructure (including Garage + `garage-init`):
 
 ```sh
-docker compose --env-file ./env/.env.staging up -d postgres ai-postgres redis rabbitmq
+docker compose --env-file ./env/.env.staging up -d postgres ai-postgres redis rabbitmq garage garage-init
 ```
 
 Migrate and seed. Staging commands run the compiled output (`:dist` / `alembic` from the
@@ -355,7 +359,8 @@ docker compose --env-file ./env/.env.staging --profile seed run --rm seed
 docker compose --env-file ./env/.env.staging --profile seed run --rm ai-seed
 ```
 
-Bootstrap Garage for the staging volume (same one-shot service, different volume):
+Garage for the staging volume is started by the same infrastructure command above (same
+one-shot service, different volume). To re-run initialization or inspect its logs:
 
 ```sh
 docker compose --env-file ./env/.env.staging up -d garage garage-init

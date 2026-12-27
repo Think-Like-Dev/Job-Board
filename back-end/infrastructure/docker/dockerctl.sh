@@ -45,7 +45,7 @@ Targets (optional — omit to apply to both services)
 
 Actions
   build   [target]   build images (api, ai, all, platform-api, ai-platform)
-  infra   [target]   start datastores (api|ai|all or a single service)
+  infra   [target]   start all datastores + Garage (api|ai|all or a single service)
   up      [target]   start app containers only (api|ai|all)
   recreate [target]  recreate app containers from the current image (api|ai|all)
   run                start the whole stack
@@ -53,7 +53,7 @@ Actions
   debug              start the debug tools (pgadmin, redisinsight, garage-webui)
   migrate [target]   run migrations, one compose invocation per service (api|ai|all)
   seed    [target]   run seeders, one compose invocation per service (api|ai|all)
-  init               first run: infra -> build -> migrate -> seed -> garage -> run
+  init               first run: infra (incl. Garage) -> build -> migrate -> seed -> run
   stop               remove containers, keep volumes
   logs    [service]  follow logs (all services by default)
   ps                 status of every service (takes no target)
@@ -142,7 +142,7 @@ _dk_services() {
 _dk_group() {
   case "$1" in
     build)   printf 'platform-api ai-platform\n' ;;
-    infra)   printf 'postgres ai-postgres redis rabbitmq\n' ;;
+    infra)   printf 'postgres ai-postgres redis rabbitmq garage garage-init\n' ;;
     up)      printf 'platform-api ai-platform\n' ;;
     recreate) printf 'platform-api ai-platform\n' ;;
     migrate) printf 'migrate ai-migrate\n' ;;
@@ -250,8 +250,10 @@ _dk_stop() {
 }
 
 _dk_init() {
-  local env_name="$1" svc
-  _dk_compose "$env_name" up -d postgres ai-postgres redis rabbitmq || return 1
+  local env_name="$1" svc infra_svcs
+  infra_svcs="$(_dk_resolve infra "$env_name" all)" || return 1
+  # shellcheck disable=SC2086
+  _dk_compose "$env_name" up -d $infra_svcs                        || return 1
   _dk_compose "$env_name" build platform-api ai-platform           || return 1
   for svc in migrate ai-migrate; do
     _dk_compose "$env_name" --profile migration run --rm "$svc"    || return 1
@@ -259,7 +261,6 @@ _dk_init() {
   for svc in seed ai-seed; do
     _dk_compose "$env_name" --profile seed run --rm "$svc"         || return 1
   done
-  _dk_compose "$env_name" up -d garage garage-init                 || return 1
   _dk_compose "$env_name" up -d platform-api ai-platform
 }
 

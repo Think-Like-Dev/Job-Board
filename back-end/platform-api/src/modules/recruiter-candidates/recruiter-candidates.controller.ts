@@ -21,6 +21,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { toPaginationResponse } from '@common/utils/pagination';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { PERMISSIONS } from '@modules/rbac/permissions';
@@ -64,12 +65,7 @@ export class RecruiterCandidatesController {
       success: true,
       message: 'Candidates fetched successfully',
       data: result.data,
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total: result.meta.totalItems,
-        totalPages: result.meta.totalPages,
-      },
+      pagination: toPaginationResponse(query, result.meta),
     };
   }
 
@@ -180,12 +176,7 @@ export class RecruiterCandidatesController {
       success: true,
       message: 'Candidate applications fetched successfully',
       data: result.data,
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total: result.meta.totalItems,
-        totalPages: result.meta.totalPages,
-      },
+      pagination: toPaginationResponse(query, result.meta),
     };
   }
 

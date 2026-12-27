@@ -6,6 +6,10 @@ import {
 import { type FilterQuery } from '@mikro-orm/core';
 import { ApplicationStatus } from '@common/constants/enums';
 import type { IPaginatedResult } from '@common/interfaces/paginated-result.interface';
+import {
+  buildPaginatedResult,
+  mapPaginatedResult,
+} from '@common/utils/pagination';
 import { JobsService } from '@modules/jobs/jobs.service';
 import { ProfileReadService } from '@modules/profiles/profile-read.service';
 import type { ProfileView } from '@modules/profiles/profile.types';
@@ -93,26 +97,23 @@ export class RecruiterApplicationsService {
       result.data.map((row) => row.id),
     );
 
-    return {
-      data: result.data.map((application) => {
-        const candidate = candidates.get(application.candidateId);
-        if (!candidate) {
-          throw new NotFoundException('Candidate not found');
-        }
-        const profile = application.profileVersionId
-          ? (versions.get(application.profileVersionId)?.profileData as
-              ProfileView | undefined)
-          : undefined;
-        return toRecruiterApplicationListItemDto(
-          application,
-          candidate,
-          files.get(application.resumeFileId),
-          profile,
-          scores.get(application.id),
-        );
-      }),
-      meta: result.meta,
-    };
+    return mapPaginatedResult(result, (application) => {
+      const candidate = candidates.get(application.candidateId);
+      if (!candidate) {
+        throw new NotFoundException('Candidate not found');
+      }
+      const profile = application.profileVersionId
+        ? (versions.get(application.profileVersionId)?.profileData as
+            ProfileView | undefined)
+        : undefined;
+      return toRecruiterApplicationListItemDto(
+        application,
+        candidate,
+        files.get(application.resumeFileId),
+        profile,
+        scores.get(application.id),
+      );
+    });
   }
 
   /** Recruiter view of one candidate's applications across every job. */
@@ -148,16 +149,13 @@ export class RecruiterApplicationsService {
       result.data.map((application) => application.jobId),
     );
 
-    return {
-      data: result.data.map((application) => {
-        const job = jobs.get(application.jobId);
-        if (!job) {
-          throw new NotFoundException('Job not found');
-        }
-        return toCandidateJobApplicationListItemDto(application, job);
-      }),
-      meta: result.meta,
-    };
+    return mapPaginatedResult(result, (application) => {
+      const job = jobs.get(application.jobId);
+      if (!job) {
+        throw new NotFoundException('Job not found');
+      }
+      return toCandidateJobApplicationListItemDto(application, job);
+    });
   }
 
   /**
@@ -167,17 +165,11 @@ export class RecruiterApplicationsService {
    * be opened for a draft or for an id that does not exist.
    */
   async assertVisible(id: string): Promise<void> {
-    const application = await this.queries.findApplicationById(id);
-    if (!application || application.status === ApplicationStatus.DRAFT) {
-      throw new NotFoundException('Application not found');
-    }
+    await this.findVisibleApplication(id);
   }
 
   async getApplication(id: string): Promise<RecruiterApplicationDetailDto> {
-    const application = await this.queries.findApplicationById(id);
-    if (!application || application.status === ApplicationStatus.DRAFT) {
-      throw new NotFoundException('Application not found');
-    }
+    const application = await this.findVisibleApplication(id);
 
     const [candidate, resume, coverLetter, history, profile, aiScore] =
       await Promise.all([
@@ -205,19 +197,18 @@ export class RecruiterApplicationsService {
       aiScore,
     );
   }
+
+  private async findVisibleApplication(id: string): Promise<Application> {
+    const application = await this.queries.findApplicationById(id);
+    if (!application || application.status === ApplicationStatus.DRAFT) {
+      throw new NotFoundException('Application not found');
+    }
+    return application;
+  }
 }
 
 function emptyPage(
   query: JobApplicationsQueryDto,
 ): IPaginatedResult<RecruiterApplicationListItemDto> {
-  return {
-    data: [],
-    meta: {
-      totalItems: 0,
-      itemCount: 0,
-      itemsPerPage: query.limit,
-      totalPages: 0,
-      currentPage: query.page,
-    },
-  };
+  return buildPaginatedResult([], 0, query.page, query.limit);
 }

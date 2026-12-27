@@ -19,6 +19,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiApplicationNotFound } from '@common/decorators/api-responses.decorator';
+import { toPaginationResponse } from '@common/utils/pagination';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { ApplicationsService } from './applications.service';
@@ -54,12 +55,7 @@ export class CandidateApplicationsController {
       success: true,
       message: 'Applications fetched successfully',
       data: result.data,
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total: result.meta.totalItems,
-        totalPages: result.meta.totalPages,
-      },
+      pagination: toPaginationResponse(query, result.meta),
     };
   }
 

@@ -5,6 +5,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { toPaginationResponse } from '@common/utils/pagination';
 import { JobsService } from './jobs.service';
 import { ListJobsQueryDto } from './list-jobs-query.dto';
 import { toPublicJobDetailDto, toPublicJobSummaryDto } from './job.presenter';
@@ -37,12 +38,7 @@ export class PublicJobsController {
       success: true,
       message: 'Jobs fetched successfully',
       data: result.data.map(toPublicJobSummaryDto),
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total: result.meta.totalItems,
-        totalPages: result.meta.totalPages,
-      },
+      pagination: toPaginationResponse(query, result.meta),
     };
   }
 

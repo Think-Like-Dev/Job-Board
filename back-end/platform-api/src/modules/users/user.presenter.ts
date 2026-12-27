@@ -1,4 +1,5 @@
 import type { IPaginatedResult } from '@common/interfaces/paginated-result.interface';
+import { mapPaginatedResult } from '@common/utils/pagination';
 import type { User } from './user.schema';
 import { UserListResponseDto, UserResponseDto } from './user.dto';
 
@@ -30,8 +31,5 @@ export function toUserResponse(user: User): UserResponseDto {
 }
 
 export function toUserPage(page: IPaginatedResult<User>): UserListResponseDto {
-  return {
-    data: page.data.map(toUserResponse),
-    meta: page.meta,
-  };
+  return mapPaginatedResult(page, toUserResponse);
 }

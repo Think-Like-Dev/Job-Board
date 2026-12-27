@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { IPaginatedResult } from '@common/interfaces/paginated-result.interface';
+import { mapPaginatedResult } from '@common/utils/pagination';
 import { CandidateQueries } from './candidate-queries';
 import { toCandidateListItemDto } from './candidate.presenter';
 import type { CandidateListItemDto } from './dto/candidate-response.dto';
@@ -20,15 +21,12 @@ export class CandidateListService {
       this.queries.countApplications(candidateIds),
     ]);
 
-    return {
-      data: result.data.map((candidate) =>
-        toCandidateListItemDto(
-          candidate,
-          skills.get(candidate.id) ?? [],
-          applicationCounts.get(candidate.id) ?? 0,
-        ),
+    return mapPaginatedResult(result, (candidate) =>
+      toCandidateListItemDto(
+        candidate,
+        skills.get(candidate.id) ?? [],
+        applicationCounts.get(candidate.id) ?? 0,
       ),
-      meta: result.meta,
-    };
+    );
   }
 }

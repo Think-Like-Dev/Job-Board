@@ -30,6 +30,7 @@ import {
 import type { Response } from 'express';
 import { PaginationQueryDto } from '@common/dto/pagination-query.dto';
 import { FileType } from '@common/constants/enums';
+import { toPaginationResponse } from '@common/utils/pagination';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import {
@@ -111,12 +112,7 @@ export class FilesController {
       success: true,
       message: 'Files fetched successfully',
       data: result.data.map(toFileDto),
-      pagination: {
-        page: query.page,
-        limit: query.limit,
-        total: result.meta.totalItems,
-        totalPages: result.meta.totalPages,
-      },
+      pagination: toPaginationResponse(query, result.meta),
     };
   }
 

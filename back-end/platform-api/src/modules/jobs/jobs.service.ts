@@ -387,8 +387,8 @@ export class JobsService extends GenericCrudService<Job> {
       yearsOfExperience: this.optionalText(dto.yearsOfExperience),
       compensation: dto.compensation ?? null,
       compensationType: dto.compensation?.type ?? null,
-      compensationMin: this.getCompensationMin(dto.compensation),
-      compensationMax: this.getCompensationMax(dto.compensation),
+      compensationMin: this.compensationAmount(dto.compensation, 0),
+      compensationMax: this.compensationAmount(dto.compensation, 1),
       compensationCurrency: dto.compensation?.currency ?? null,
       workMode: dto.workMode ?? [],
       workShiftTiming: this.normalizeStringArray(dto.workShiftTiming),
@@ -472,9 +472,10 @@ export class JobsService extends GenericCrudService<Job> {
     }
   }
 
-  /** Numeric value used for compensation sorting (fixed amount or range min). */
-  private getCompensationMin(
-    compensation?: CompensationDto | null,
+  /** Fixed amount (both ends) or the range [min, max] by index. */
+  private compensationAmount(
+    compensation: CompensationDto | null | undefined,
+    index: 0 | 1,
   ): number | null {
     if (!compensation) return null;
     if (compensation.type === CompensationType.FIXED) {
@@ -483,23 +484,9 @@ export class JobsService extends GenericCrudService<Job> {
         : null;
     }
     if (compensation.type === CompensationType.RANGE) {
-      return Array.isArray(compensation.amount) ? compensation.amount[0] : null;
-    }
-    return null;
-  }
-
-  /** Upper bound used by the salary-range filter (fixed amount or range max). */
-  private getCompensationMax(
-    compensation?: CompensationDto | null,
-  ): number | null {
-    if (!compensation) return null;
-    if (compensation.type === CompensationType.FIXED) {
-      return typeof compensation.amount === 'number'
-        ? compensation.amount
+      return Array.isArray(compensation.amount)
+        ? compensation.amount[index]
         : null;
-    }
-    if (compensation.type === CompensationType.RANGE) {
-      return Array.isArray(compensation.amount) ? compensation.amount[1] : null;
     }
     return null;
   }

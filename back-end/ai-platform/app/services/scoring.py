@@ -11,6 +11,7 @@ import math
 from datetime import date
 
 from app.schemas.ats import (
+    RATING_FIELDS,
     ComponentScores,
     DeterministicScore,
     ExperienceEntry,
@@ -172,9 +173,6 @@ def _fallback_checks(
     return matched, missing
 
 
-_RATING_FIELDS = ("role", "projects", "certifications", "education")
-
-
 def _assessment_is_empty(assessment: FitAssessmentSchema | None) -> bool:
     if assessment is None:
         return True
@@ -185,7 +183,7 @@ def _assessment_is_empty(assessment: FitAssessmentSchema | None) -> bool:
         or assessment.interview_questions
         or assessment.must_have_checks
         or assessment.nice_to_have_checks
-        or any(getattr(assessment.ratings, field) > 0 for field in _RATING_FIELDS)
+        or any((getattr(assessment.ratings, field) or 0.0) > 0 for field in RATING_FIELDS)
     )
 
 
@@ -275,14 +273,30 @@ def _fallback_education(resume: ResumeExtractionSchema, spec: JobSpec) -> float:
     )
 
 
+def fallback_ratings(
+    resume: ResumeExtractionSchema,
+    spec: JobSpec,
+) -> dict[str, float]:
+    """Deterministic stand-ins for rubric ratings the model did not supply."""
+    return {
+        "role": _clamp(_fallback_role(resume, spec)),
+        "projects": _clamp(_fallback_projects(resume, spec)),
+        "certifications": _clamp(_fallback_certifications(resume, spec)),
+        "education": _clamp(_fallback_education(resume, spec)),
+    }
+
+
 def _rating(
     assessment: FitAssessmentSchema | None,
     field: str,
     fallback: float,
 ) -> float:
-    if assessment is None or field not in assessment.ratings.model_fields_set:
+    if assessment is None:
         return _clamp(fallback)
-    return _clamp(getattr(assessment.ratings, field))
+    value = getattr(assessment.ratings, field)
+    if value is None:
+        return _clamp(fallback)
+    return _clamp(value)
 
 
 def _applicable_components(spec: JobSpec, has_vectors: bool) -> dict[str, bool]:

@@ -147,7 +147,7 @@ async def main() -> int:
                 extracted,
                 spec,
                 SAMPLE_RESUME,
-                min(settings.max_text_chars, settings.local_llm_max_input_chars),
+                settings.prompt_char_limit,
                 args.language,
             ),
             timeout=timeout,

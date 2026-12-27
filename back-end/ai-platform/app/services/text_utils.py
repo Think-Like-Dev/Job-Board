@@ -294,6 +294,11 @@ def _real_summary(extracted: ResumeExtractionSchema) -> str:
     return "" if summary == FALLBACK_SUMMARY else summary
 
 
+def has_executive_summary(extracted: ResumeExtractionSchema) -> bool:
+    """True when a real, non-fallback executive summary is present."""
+    return bool(_real_summary(extracted))
+
+
 def _experience(entry: ExperienceEntry) -> str:
     heading = " at ".join(part for part in (entry.role, entry.company) if part).strip()
     dates = _dates(entry.start_date, entry.end_date)
@@ -340,12 +345,14 @@ def clean_extraction(
 ) -> ResumeExtractionSchema:
     """Grounds extracted terms in the resume and normalises its dates."""
     source = raw_text or ""
+    summary = " ".join((extracted.executive_summary or "").split()).strip()
     return extracted.model_copy(
         update={
             "skills": _clean_terms(extracted.skills, source, split=True),
             "experience": _clean_experience(extracted.experience, source),
             "education": _clean_education(extracted.education, source),
             "certifications": _clean_terms(extracted.certifications, source, split=False),
+            "executive_summary": summary,
         }
     )
 

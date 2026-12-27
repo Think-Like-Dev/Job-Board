@@ -42,6 +42,21 @@ class ResumeExtractionSchema(BaseModel):
     executive_summary: str = ""
 
 
+class ResumeSummarySchema(BaseModel):
+    """The one field repaired when an extraction has no usable summary."""
+
+    executive_summary: str = ""
+
+    @field_validator("executive_summary", mode="before")
+    @classmethod
+    def _coerce_text(cls, value: object) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, (list, tuple)):
+            return " ".join(str(item).strip() for item in value if str(item).strip())
+        return str(value).strip()
+
+
 class ComponentScores(BaseModel):
     skills: float = 0.0
     experience: float = 0.0
@@ -178,23 +193,38 @@ class RequirementCheck(BaseModel):
         return bool(value)
 
 
+RATING_FIELDS: tuple[str, ...] = ("role", "projects", "certifications", "education")
+
+
 class ComponentRatings(BaseModel):
     """The model's 0-100 rubric for components it has to judge semantically."""
 
-    role: float = 0.0
-    projects: float = 0.0
-    certifications: float = 0.0
-    education: float = 0.0
+    role: float | None = None
+    projects: float | None = None
+    certifications: float | None = None
+    education: float | None = None
 
-    @field_validator("role", "projects", "certifications", "education", mode="before")
+    @field_validator(*RATING_FIELDS, mode="before")
     @classmethod
-    def _coerce_score(cls, value: object) -> float:
+    def _coerce_score(cls, value: object) -> float | None:
         if value is None or value == "":
-            return 0.0
+            return None
         try:
-            return float(value)
+            return max(0.0, min(100.0, float(value)))
         except TypeError, ValueError:
-            return 0.0
+            return None
+
+
+def _coerce_ratings(value: object) -> object:
+    if value is None:
+        return {}
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except TypeError, ValueError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return value
 
 
 def _item_text(value: Any) -> str:
@@ -328,15 +358,18 @@ class FitAssessmentSchema(QualitativeEvaluationSchema):
     @field_validator("ratings", mode="before")
     @classmethod
     def _coerce_ratings(cls, value: object) -> object:
-        if value is None:
-            return {}
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-            except TypeError, ValueError:
-                return {}
-            return parsed if isinstance(parsed, dict) else {}
-        return value
+        return _coerce_ratings(value)
+
+
+class AssessmentRepairSchema(QualitativeEvaluationSchema):
+    """A complete narrative and rubric reply for repairing an invalid assessment."""
+
+    ratings: ComponentRatings = Field(default_factory=ComponentRatings)
+
+    @field_validator("ratings", mode="before")
+    @classmethod
+    def _coerce_ratings(cls, value: object) -> object:
+        return _coerce_ratings(value)
 
 
 class RequirementChecksSchema(BaseModel):

@@ -7,8 +7,11 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { AuthenticatedRequest } from './auth.types';
 import {
+  CANDIDATE_SESSION_REQUIRED,
+  INTERNAL_USER_SESSION_REQUIRED,
   SESSION_PRINCIPAL_KEY,
   type SessionPrincipalRequirement,
+  type SessionPrincipalType,
 } from './session-principal';
 
 /**
@@ -67,9 +70,9 @@ export class SessionPrincipalGuard implements CanActivate {
 }
 
 function defaultForbiddenDescription(
-  principalType: 'candidate' | 'user',
+  principalType: SessionPrincipalType,
 ): string {
   return principalType === 'candidate'
-    ? 'Candidate session required'
-    : 'Internal user session required';
+    ? CANDIDATE_SESSION_REQUIRED
+    : INTERNAL_USER_SESSION_REQUIRED;
 }

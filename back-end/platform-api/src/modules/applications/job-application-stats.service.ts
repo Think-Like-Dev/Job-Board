@@ -1,4 +1,5 @@
 import { InjectRepository } from '@mikro-orm/nestjs';
+import { raw } from '@mikro-orm/core';
 import { EntityManager, EntityRepository } from '@mikro-orm/postgresql';
 import { Injectable } from '@nestjs/common';
 import { ApplicationStatus } from '@common/constants/enums';
@@ -47,15 +48,19 @@ export class JobApplicationStatsService {
       return stats;
     }
 
-    const tableName = this.em.getMetadata().get(ApplicationSchema).tableName;
-    const placeholders = uniqueIds.map(() => '?').join(', ');
-    const rows = await this.em.getConnection().execute<StatusCountRow[]>(
-      `select job_id as "jobId", status, count(*)::int as count
-         from "${tableName}"
-        where job_id in (${placeholders}) and status <> ?::application_status
-        group by job_id, status`,
-      [...uniqueIds, ApplicationStatus.DRAFT],
-    );
+    const rows = await this.em
+      .createQueryBuilder(ApplicationSchema, 'application')
+      .select([
+        raw('"application"."job_id" as "jobId"'),
+        raw('"application"."status" as "status"'),
+        raw('count(*)::int as "count"'),
+      ])
+      .where({
+        'application.jobId': { $in: uniqueIds },
+        'application.status': { $ne: ApplicationStatus.DRAFT },
+      })
+      .groupBy(['application.jobId', 'application.status'])
+      .execute<StatusCountRow[]>('all', false);
 
     for (const row of rows) {
       const entry = stats.get(row.jobId);

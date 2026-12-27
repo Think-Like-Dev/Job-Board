@@ -22,6 +22,7 @@ import { PaginationQueryDto } from '@common/dto/pagination-query.dto';
 import { IPaginatedResult } from '@common/interfaces/paginated-result.interface';
 import { FileOwnerType, FileType } from '@common/constants/enums';
 import type { SessionPayload } from '@modules/auth/auth.service';
+import { CandidateProfileVersionSchema } from '@modules/candidates/candidate-profile-version.schema';
 import { File, FileSchema } from './file.schema';
 import { FileAccessGrantsService } from './file-access-grants.service';
 import { canMutateFile, canReadFile, canReadSharedFile } from './files.access';
@@ -264,16 +265,11 @@ export class FilesService extends GenericCrudService<File> {
     fileId: string,
   ): Promise<boolean> {
     const em = this.repository.getEntityManager();
-    const rows = (await em.getConnection().execute(
-      `select exists (
-         select 1
-           from "candidate_profile_versions"
-          where jsonb_exists("profile_data" -> 'documentFileIds', ?)
-       ) as "exists"`,
-      [fileId],
-    )) as Array<{ exists: boolean }>;
+    const count = await em.count(CandidateProfileVersionSchema, {
+      profileData: { documentFileIds: { $contains: [fileId] } },
+    });
 
-    return Boolean(rows[0]?.exists);
+    return count > 0;
   }
 
   /**
@@ -292,6 +288,16 @@ export class FilesService extends GenericCrudService<File> {
       }
       throw error;
     }
+  }
+
+  /**
+   * Best-effort batch cleanup for files that may still be referenced
+   * elsewhere. Protected, missing or driver-rejected files are skipped.
+   */
+  async removeUnreferencedFiles(fileIds: string[]): Promise<void> {
+    await Promise.allSettled(
+      fileIds.map((fileId) => this.removeIfUnreferenced(fileId)),
+    );
   }
 
   /**

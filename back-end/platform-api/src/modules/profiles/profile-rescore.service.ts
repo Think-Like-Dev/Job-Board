@@ -9,14 +9,8 @@ import {
 } from '@modules/applications/application.schema';
 import { File, FileSchema } from '@modules/files/file.schema';
 import { Job, JobSchema } from '@modules/jobs/job.schema';
-import {
-  buildJobDescriptionText,
-  type ApplicationScoringEvent,
-} from '@modules/messaging/application-scoring-event';
-import {
-  DEFAULT_OUTPUT_LANGUAGE,
-  ROUTING_APPLICATION_SUBMITTED,
-} from '@modules/messaging/messaging.constants';
+import { buildApplicationScoringEvent } from '@modules/applications/application-scoring-request';
+import { enqueueApplicationScoring } from '@modules/applications/application-scoring-enqueue';
 import { OutboxService } from '@modules/messaging/outbox.service';
 import { AiScoringProjectionService } from '@modules/ai-scoring/ai-scoring-projection.service';
 import { ProfileSnapshotService } from './profile-snapshot.service';
@@ -129,40 +123,23 @@ export class ProfileRescoreService {
       application.profileVersionId = version.id;
       application.updatedAt = new Date();
 
-      const payload: ApplicationScoringEvent = {
-        applicationId: application.id,
-        candidateId,
-        jobId: job.id,
-        jobCode: job.code,
-        jobTitle: job.title,
-        jobDescriptionText: buildJobDescriptionText(job),
-        jobSkills: job.skills ?? [],
-        jobYearsOfExperience: job.yearsOfExperience ?? null,
-        outputLanguage: DEFAULT_OUTPUT_LANGUAGE,
-        profileSnapshot: profile,
-        resume: {
-          fileId: resume.id,
-          storageKey: resume.storagePath,
-          filename: resume.filename ?? null,
-          mimeType: resume.mimeType ?? null,
-        },
-      };
-
-      this.outbox.enqueue(em, {
-        aggregateType: 'application',
-        aggregateId: application.id,
-        eventType: 'application.submitted',
-        routingKey: ROUTING_APPLICATION_SUBMITTED,
-        payload: payload as unknown as Record<string, unknown>,
-      });
+      const payload = buildApplicationScoringEvent(
+        application,
+        job,
+        resume,
+        resume.storagePath,
+        profile,
+      );
 
       // The old score belongs to the old document. The recruiter sees the
       // application as "waiting" until the new result arrives.
-      await this.aiScoring.markPending(em, {
-        id: application.id,
-        candidateId,
-        jobId: job.id,
-      });
+      await enqueueApplicationScoring(
+        em,
+        this.outbox,
+        this.aiScoring,
+        application,
+        payload,
+      );
       queued += 1;
     }
 

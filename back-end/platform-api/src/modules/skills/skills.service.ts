@@ -1,10 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import {
-  DriverException,
-  UniqueConstraintViolationException,
-} from '@mikro-orm/core';
 import { EntityRepository } from '@mikro-orm/postgresql';
+import { isUniqueViolation } from '@common/persistence/database-errors';
 import { Skill, SkillSchema } from './skill.schema';
 
 const MAX_RESULTS = 20;
@@ -99,11 +96,4 @@ export class SkillsService {
       return { skill: winner, created: false };
     }
   }
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  if (error instanceof UniqueConstraintViolationException) {
-    return true;
-  }
-  return error instanceof DriverException && error.code === '23505';
 }

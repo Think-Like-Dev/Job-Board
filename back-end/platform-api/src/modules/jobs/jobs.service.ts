@@ -205,8 +205,7 @@ export class JobsService extends GenericCrudService<Job> {
   ): Promise<Job> {
     const where: FilterQuery<Job> = { id, deletedAt: null };
     if (options.publicOnly) {
-      where.status = JobStatus.PUBLISHED;
-      where.lastApplicationDate = { $gte: todayIsoDate() };
+      Object.assign(where, this.publicVisibilityWhere());
     }
 
     const job = await this.repository.findOne(where);
@@ -228,8 +227,7 @@ export class JobsService extends GenericCrudService<Job> {
     return this.repository.find({
       id: { $in: ids },
       deletedAt: null,
-      status: JobStatus.PUBLISHED,
-      lastApplicationDate: { $gte: todayIsoDate() },
+      ...this.publicVisibilityWhere(),
     });
   }
 
@@ -254,8 +252,7 @@ export class JobsService extends GenericCrudService<Job> {
 
     if (options.publicOnly) {
       // Candidates only see published jobs whose closing date has not passed.
-      where.status = JobStatus.PUBLISHED;
-      where.lastApplicationDate = { $gte: todayIsoDate() };
+      Object.assign(where, this.publicVisibilityWhere());
     } else {
       if (query.status) {
         where.status = query.status;
@@ -373,6 +370,14 @@ export class JobsService extends GenericCrudService<Job> {
 
     await em.flush();
     return expired.length;
+  }
+
+  /** Visibility predicate shared by detail, saved jobs and public listing. */
+  private publicVisibilityWhere() {
+    return {
+      status: JobStatus.PUBLISHED,
+      lastApplicationDate: { $gte: todayIsoDate() },
+    };
   }
 
   private buildEditableFields(dto: EditableJobFields): EditableJobData {

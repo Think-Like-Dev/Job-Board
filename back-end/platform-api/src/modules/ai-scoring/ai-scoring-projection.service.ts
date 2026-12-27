@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@mikro-orm/nestjs';
-import { type EntityManager, EntityRepository } from '@mikro-orm/core';
+import { type EntityManager, EntityRepository, raw } from '@mikro-orm/core';
 import { EntityManager as PostgreSqlEntityManager } from '@mikro-orm/postgresql';
 import { AiScoreFailureCode, AiScoreStatus } from '@common/constants/enums';
 import {
@@ -53,133 +53,136 @@ export class AiScoringProjectionService {
     em: EntityManager,
     application: { id: string; candidateId: string; jobId: string },
   ): Promise<void> {
-    await em.getConnection().execute(
-      `INSERT INTO "application_ai_scores"
-            ("id", "application_id", "candidate_id", "job_id", "status",
-             "score", "component_scores", "matching_skills",
-             "missing_skills", "ai_summary", "strengths", "risks",
-             "interview_questions", "knockout_reason", "failure_reason",
-             "failure_message", "event_id", "scored_at", "created_at", "updated_at")
-       VALUES (gen_random_uuid(), ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL,
-               NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, now(), now())
-       ON CONFLICT ("application_id") DO UPDATE SET
-             "status" = EXCLUDED."status",
-             "score" = NULL,
-             "component_scores" = NULL,
-             "matching_skills" = NULL,
-             "missing_skills" = NULL,
-             "ai_summary" = NULL,
-             "strengths" = NULL,
-             "risks" = NULL,
-             "interview_questions" = NULL,
-             "knockout_reason" = NULL,
-             "failure_reason" = NULL,
-             "failure_code" = NULL,
-             "failure_message" = NULL,
-             "event_id" = NULL,
-             "scored_at" = NULL,
-             "updated_at" = now()`,
-      [
-        application.id,
-        application.candidateId,
-        application.jobId,
-        AiScoreStatus.PENDING,
-      ],
-    );
+    await this.scoreQueryBuilder(em)
+      .insert({
+        applicationId: application.id,
+        candidateId: application.candidateId,
+        jobId: application.jobId,
+        status: AiScoreStatus.PENDING,
+        score: null,
+        componentScores: null,
+        matchingSkills: null,
+        missingSkills: null,
+        aiSummary: null,
+        strengths: null,
+        risks: null,
+        interviewQuestions: null,
+        knockoutReason: null,
+        failureReason: null,
+        failureCode: null,
+        failureMessage: null,
+        eventId: null,
+        scoredAt: null,
+        createdAt: raw('now()'),
+        updatedAt: raw('now()'),
+      })
+      .onConflict('applicationId')
+      .merge([
+        'status',
+        'score',
+        'componentScores',
+        'matchingSkills',
+        'missingSkills',
+        'aiSummary',
+        'strengths',
+        'risks',
+        'interviewQuestions',
+        'knockoutReason',
+        'failureReason',
+        'failureCode',
+        'failureMessage',
+        'eventId',
+        'scoredAt',
+        'updatedAt',
+      ])
+      .execute();
   }
 
   /** Writes a finished assessment. */
   async applyCompleted(message: ScoringCompletedMessageDto): Promise<void> {
     const status = this.resolveStatus(message);
 
-    await this.em.getConnection().execute(
-      `INSERT INTO "application_ai_scores"
-            ("id", "application_id", "candidate_id", "job_id", "status",
-             "score", "component_scores", "matching_skills",
-             "missing_skills", "ai_summary", "strengths", "risks",
-             "interview_questions", "knockout_reason", "failure_reason",
-             "failure_message", "event_id", "scored_at", "created_at", "updated_at")
-       VALUES (gen_random_uuid(), ?, ?, ?, ?, ?, CAST(? AS jsonb),
-               CAST(? AS jsonb), CAST(? AS jsonb), ?, CAST(? AS jsonb),
-               CAST(? AS jsonb), CAST(? AS jsonb), ?, NULL, NULL, ?, ?, now(), now())
-       ON CONFLICT ("application_id") DO UPDATE SET
-             "status" = EXCLUDED."status",
-             "score" = EXCLUDED."score",
-             "component_scores" = EXCLUDED."component_scores",
-             "matching_skills" = EXCLUDED."matching_skills",
-             "missing_skills" = EXCLUDED."missing_skills",
-             "ai_summary" = EXCLUDED."ai_summary",
-             "strengths" = EXCLUDED."strengths",
-             "risks" = EXCLUDED."risks",
-             "interview_questions" = EXCLUDED."interview_questions",
-             "knockout_reason" = EXCLUDED."knockout_reason",
-             "failure_reason" = NULL,
-             "failure_code" = NULL,
-             "failure_message" = NULL,
-             "event_id" = EXCLUDED."event_id",
-             "scored_at" = EXCLUDED."scored_at",
-             "updated_at" = now()
-       WHERE "application_ai_scores"."scored_at" IS NULL
-          OR "application_ai_scores"."scored_at" <= EXCLUDED."scored_at"`,
-      [
-        message.applicationId,
-        message.candidateId,
-        message.jobId,
+    await this.scoreQueryBuilder(this.em)
+      .insert({
+        applicationId: message.applicationId,
+        candidateId: message.candidateId,
+        jobId: message.jobId,
         status,
-        message.score,
-        JSON.stringify(message.componentScores ?? {}),
-        JSON.stringify(message.matchingSkills ?? []),
-        JSON.stringify(message.missingSkills ?? []),
-        message.aiSummary ?? null,
-        JSON.stringify(message.strengths ?? []),
-        JSON.stringify(message.risks ?? []),
-        JSON.stringify(message.interviewQuestions ?? []),
-        message.knockoutReason ?? null,
-        message.eventId,
-        this.toTimestamp(message.occurredAt),
-      ],
-    );
+        score: String(message.score),
+        componentScores: message.componentScores ?? {},
+        matchingSkills: message.matchingSkills ?? [],
+        missingSkills: message.missingSkills ?? [],
+        aiSummary: message.aiSummary ?? null,
+        strengths: message.strengths ?? [],
+        risks: message.risks ?? [],
+        interviewQuestions: message.interviewQuestions ?? [],
+        knockoutReason: message.knockoutReason ?? null,
+        failureReason: null,
+        failureCode: null,
+        failureMessage: null,
+        eventId: message.eventId,
+        scoredAt: this.toTimestamp(message.occurredAt),
+        createdAt: raw('now()'),
+        updatedAt: raw('now()'),
+      })
+      .onConflict('applicationId')
+      .merge([
+        'status',
+        'score',
+        'componentScores',
+        'matchingSkills',
+        'missingSkills',
+        'aiSummary',
+        'strengths',
+        'risks',
+        'interviewQuestions',
+        'knockoutReason',
+        'failureReason',
+        'failureCode',
+        'failureMessage',
+        'eventId',
+        'scoredAt',
+        'updatedAt',
+      ])
+      .where(
+        '"application_ai_scores"."scored_at" IS NULL OR "application_ai_scores"."scored_at" <= EXCLUDED."scored_at"',
+      )
+      .execute();
 
     await this.notifyStored(message.applicationId, message.eventId);
   }
 
   /** Records that the AI gave up. Never erases a score that already arrived. */
   async applyFailed(message: ScoringFailedMessageDto): Promise<void> {
-    await this.em.getConnection().execute(
-      `INSERT INTO "application_ai_scores"
-            ("id", "application_id", "candidate_id", "job_id", "status",
-             "score", "component_scores", "matching_skills",
-             "missing_skills", "ai_summary", "strengths", "risks",
-             "interview_questions", "knockout_reason", "failure_reason",
-             "failure_code", "failure_message", "event_id", "scored_at",
-             "created_at", "updated_at")
-       VALUES (gen_random_uuid(), ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL,
-               NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, now(), now())
-       ON CONFLICT ("application_id") DO UPDATE SET
-             "status" = EXCLUDED."status",
-             "failure_reason" = EXCLUDED."failure_reason",
-             "failure_code" = EXCLUDED."failure_code",
-             "failure_message" = EXCLUDED."failure_message",
-             "event_id" = EXCLUDED."event_id",
-             "scored_at" = EXCLUDED."scored_at",
-             "updated_at" = now()
-       WHERE "application_ai_scores"."status" IN (?, ?)
-          AND ("application_ai_scores"."scored_at" IS NULL
-               OR "application_ai_scores"."scored_at" <= EXCLUDED."scored_at")`,
-      [
-        message.applicationId,
-        message.candidateId,
-        message.jobId,
-        AiScoreStatus.FAILED,
-        message.reason ?? null,
-        message.code ?? AiScoreFailureCode.SCORING_FAILED,
-        message.message ?? null,
-        message.eventId,
-        this.toTimestamp(message.occurredAt),
-        AiScoreStatus.PENDING,
-        AiScoreStatus.FAILED,
-      ],
-    );
+    await this.scoreQueryBuilder(this.em)
+      .insert({
+        applicationId: message.applicationId,
+        candidateId: message.candidateId,
+        jobId: message.jobId,
+        status: AiScoreStatus.FAILED,
+        failureReason: message.reason ?? null,
+        failureCode: message.code ?? AiScoreFailureCode.SCORING_FAILED,
+        failureMessage: message.message ?? null,
+        eventId: message.eventId,
+        scoredAt: this.toTimestamp(message.occurredAt),
+        createdAt: raw('now()'),
+        updatedAt: raw('now()'),
+      })
+      .onConflict('applicationId')
+      .merge([
+        'status',
+        'failureReason',
+        'failureCode',
+        'failureMessage',
+        'eventId',
+        'scoredAt',
+        'updatedAt',
+      ])
+      .where(
+        '"application_ai_scores"."status" IN (?, ?) AND ("application_ai_scores"."scored_at" IS NULL OR "application_ai_scores"."scored_at" <= EXCLUDED."scored_at")',
+        [AiScoreStatus.PENDING, AiScoreStatus.FAILED],
+      )
+      .execute();
 
     await this.notifyStored(message.applicationId, message.eventId);
   }
@@ -192,10 +195,14 @@ export class AiScoringProjectionService {
    * arrived stays - it is part of the history of the application.
    */
   async clearPending(em: EntityManager, applicationId: string): Promise<void> {
-    await em.getConnection().execute(
-      `DELETE FROM "application_ai_scores"
-        WHERE "application_id" = ? AND "status" = ?`,
-      [applicationId, AiScoreStatus.PENDING],
+    await this.scoreQueryBuilder(em)
+      .delete({ applicationId, status: AiScoreStatus.PENDING })
+      .execute();
+  }
+
+  private scoreQueryBuilder(em: EntityManager) {
+    return (em as PostgreSqlEntityManager).createQueryBuilder(
+      ApplicationAiScoreSchema,
     );
   }
 

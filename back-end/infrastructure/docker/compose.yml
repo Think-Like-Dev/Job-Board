@@ -30,6 +30,10 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      garage:
+        condition: service_healthy
+      garage-init:
+        condition: service_completed_successfully
 
   ai-platform:
     build:
@@ -61,6 +65,10 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      garage:
+        condition: service_healthy
+      garage-init:
+        condition: service_completed_successfully
 
   # Core API database (sessions/OTPs live in Redis, not here).
   postgres:

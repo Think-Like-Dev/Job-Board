@@ -88,7 +88,9 @@ export function useCandidateColumns({
     {
       id: "applications",
       header: t("candidate.list.columns.applications"),
-      cell: ({ row }) => <span className="text-sm">{row.original.totalApplicationsCount}</span>,
+      cell: ({ row }) => (
+        <span className="text-sm text-center px-8">{row.original.totalApplicationsCount}</span>
+      ),
     },
     {
       id: "createdAt",
@@ -100,7 +102,7 @@ export function useCandidateColumns({
       id: "actions",
       header: t("common.actions"),
       cell: ({ row }) => (
-        <div className="flex justify-end gap-1">
+        <div className="flex justify-start gap-1">
           <Button
             type="button"
             variant="ghost"

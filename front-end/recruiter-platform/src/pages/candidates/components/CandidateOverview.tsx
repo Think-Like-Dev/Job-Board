@@ -14,10 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import type {
-  CandidateDetail,
-  CandidateGap,
-} from "@/api/schemas/candidates.schema";
+import type { CandidateDetail, CandidateGap } from "@/api/schemas/candidates.schema";
 import { Badge } from "@ui/badge";
 import { Button } from "@ui/button";
 
@@ -49,18 +46,11 @@ function Section({
   );
 }
 
-function DateRange({
-  startDate,
-  endDate,
-}: {
-  startDate: string;
-  endDate?: string | null;
-}) {
+function DateRange({ startDate, endDate }: { startDate: string; endDate?: string | null }) {
   const { t } = useTranslation();
   return (
     <p className="text-xs text-muted-foreground">
-      {formatIsoDate(startDate)} –{" "}
-      {endDate ? formatIsoDate(endDate) : t("common.present")}
+      {formatIsoDate(startDate)} – {endDate ? formatIsoDate(endDate) : t("common.present")}
     </p>
   );
 }
@@ -84,9 +74,7 @@ function GapRow({ gap }: { gap: CandidateGap }) {
       <span className="text-muted-foreground">
         {formatIsoDate(gap.startDate)} – {formatIsoDate(gap.endDate)}
       </span>
-      <Badge variant="outline">
-        {t("common.months", { count: gap.months })}
-      </Badge>
+      <Badge variant="outline">{t("common.months", { count: gap.months })}</Badge>
     </li>
   );
 }
@@ -97,10 +85,7 @@ interface CandidateOverviewProps {
 }
 
 /** Shared profile content for the detail panel and the eye-icon dialog. */
-export function CandidateOverview({
-  candidate,
-  onViewDocument,
-}: CandidateOverviewProps) {
+export function CandidateOverview({ candidate, onViewDocument }: CandidateOverviewProps) {
   const { t } = useTranslation();
   const name = candidateDisplayName(candidate);
   const location = locationText(candidate);
@@ -108,8 +93,8 @@ export function CandidateOverview({
 
   const handleDownload = () => {
     if (!resume) return;
-    void downloadAuthenticatedFile(resume.id, resume.filename ?? undefined).catch(
-      () => toast.error(t("candidate.overview.downloadFailed")),
+    void downloadAuthenticatedFile(resume.id, resume.filename ?? undefined).catch(() =>
+      toast.error(t("candidate.overview.downloadFailed")),
     );
   };
 
@@ -123,19 +108,13 @@ export function CandidateOverview({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-base font-semibold">{name}</h2>
             {candidate.createdBy ? (
-              <Badge variant="secondary">
-                {t("candidate.source.recruiter")}
-              </Badge>
+              <Badge variant="secondary">{t("candidate.source.recruiter")}</Badge>
             ) : null}
           </div>
-          <p className="break-all text-sm text-muted-foreground">
-            {candidate.email}
-          </p>
+          <p className="break-all text-sm text-muted-foreground">{candidate.email}</p>
           <p className="text-xs text-muted-foreground">
             {t("candidate.overview.registered", {
-              date: candidate.createdAt
-                ? formatIsoDate(candidate.createdAt)
-                : "—",
+              date: candidate.createdAt ? formatIsoDate(candidate.createdAt) : "—",
             })}
           </p>
         </div>
@@ -193,28 +172,19 @@ export function CandidateOverview({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() =>
-                  onViewDocument(resume.id, resume.filename ?? undefined)
-                }
+                onClick={() => onViewDocument(resume.id, resume.filename ?? undefined)}
               >
                 <ExternalLinkIcon data-icon="inline-start" />
                 {t("common.view")}
               </Button>
             ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleDownload}
-            >
+            <Button type="button" variant="link" size="sm" onClick={handleDownload}>
               <DownloadIcon data-icon="inline-start" />
               {t("common.download")}
             </Button>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            {t("candidate.overview.noResume")}
-          </p>
+          <p className="text-sm text-muted-foreground">{t("candidate.overview.noResume")}</p>
         )}
       </Section>
 
@@ -229,13 +199,9 @@ export function CandidateOverview({
             </p>
           </div>
           <div>
-            <p className="text-xs text-muted-foreground">
-              {t("candidate.overview.careerStart")}
-            </p>
+            <p className="text-xs text-muted-foreground">{t("candidate.overview.careerStart")}</p>
             <p className="font-medium">
-              {candidate.careerStartDate
-                ? formatIsoDate(candidate.careerStartDate)
-                : "—"}
+              {candidate.careerStartDate ? formatIsoDate(candidate.careerStartDate) : "—"}
             </p>
           </div>
         </div>
@@ -250,9 +216,7 @@ export function CandidateOverview({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              {t("candidate.overview.noGaps")}
-            </p>
+            <p className="text-sm text-muted-foreground">{t("candidate.overview.noGaps")}</p>
           )}
         </div>
       </Section>
@@ -266,32 +230,20 @@ export function CandidateOverview({
             {candidate.experience.map((item) => (
               <li key={item.id} className="space-y-0.5">
                 <p className="text-sm font-medium">{item.jobTitle}</p>
-                <p className="text-sm text-muted-foreground">
-                  {item.companyName}
-                </p>
-                <DateRange
-                  startDate={item.startDate}
-                  endDate={item.endDate}
-                />
+                <p className="text-sm text-muted-foreground">{item.companyName}</p>
+                <DateRange startDate={item.startDate} endDate={item.endDate} />
                 {item.description ? (
-                  <p className="text-sm text-muted-foreground">
-                    {item.description}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{item.description}</p>
                 ) : null}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            {t("candidate.overview.noExperience")}
-          </p>
+          <p className="text-sm text-muted-foreground">{t("candidate.overview.noExperience")}</p>
         )}
       </Section>
 
-      <Section
-        title={t("common.education")}
-        icon={<GraduationCapIcon className="size-4" />}
-      >
+      <Section title={t("common.education")} icon={<GraduationCapIcon className="size-4" />}>
         {candidate.education.length ? (
           <ul className="space-y-3">
             {candidate.education.map((item) => (
@@ -300,10 +252,7 @@ export function CandidateOverview({
                 <p className="text-sm text-muted-foreground">
                   {item.institution} · {item.fieldOfStudy}
                 </p>
-                <DateRange
-                  startDate={item.startDate}
-                  endDate={item.endDate}
-                />
+                <DateRange startDate={item.startDate} endDate={item.endDate} />
                 {item.grade || item.gpa ? (
                   <p className="text-xs text-muted-foreground">
                     {[item.grade, item.gpa].filter(Boolean).join(" · ")}
@@ -313,16 +262,11 @@ export function CandidateOverview({
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            {t("candidate.overview.noEducation")}
-          </p>
+          <p className="text-sm text-muted-foreground">{t("candidate.overview.noEducation")}</p>
         )}
       </Section>
 
-      <Section
-        title={t("common.certifications")}
-        icon={<AwardIcon className="size-4" />}
-      >
+      <Section title={t("common.certifications")} icon={<AwardIcon className="size-4" />}>
         {candidate.certifications.length ? (
           <ul className="space-y-3">
             {candidate.certifications.map((item) => (

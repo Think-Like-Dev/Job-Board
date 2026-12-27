@@ -1,12 +1,5 @@
 import { useTranslation } from "react-i18next";
-import {
-  ArchiveIcon,
-  Loader2,
-  PencilIcon,
-  SendIcon,
-  Trash2Icon,
-  UsersIcon,
-} from "lucide-react";
+import { ArchiveIcon, Loader2, PencilIcon, SendIcon, Trash2Icon, UsersIcon } from "lucide-react";
 
 import {
   AlertDialog,
@@ -46,15 +39,9 @@ export function JobDetailActions({
   if (!isOwner) {
     return (
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          {t("job.detail.readOnly")}
-        </p>
+        <p className="text-sm text-muted-foreground">{t("job.detail.readOnly")}</p>
         {job.status !== JobStatus.DRAFT && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onViewApplications(job.id)}
-          >
+          <Button type="button" variant="secondary" onClick={() => onViewApplications(job.id)}>
             <UsersIcon data-icon="inline-start" />
             {t("job.detail.actions.viewApplications")}
           </Button>
@@ -66,14 +53,8 @@ export function JobDetailActions({
   if (job.status === JobStatus.ARCHIVED) {
     return (
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          {t("job.detail.archivedReadOnly")}
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => onViewApplications(job.id)}
-        >
+        <p className="text-sm text-muted-foreground">{t("job.detail.archivedReadOnly")}</p>
+        <Button type="button" variant="secondary" onClick={() => onViewApplications(job.id)}>
           <UsersIcon data-icon="inline-start" />
           {t("job.detail.actions.viewApplications")}
         </Button>
@@ -81,10 +62,7 @@ export function JobDetailActions({
     );
   }
 
-  const busy =
-    actions.isPublishing ||
-    actions.isDeleting ||
-    actions.isCheckingArchive;
+  const busy = actions.isPublishing || actions.isDeleting || actions.isCheckingArchive;
 
   return (
     <>
@@ -115,9 +93,7 @@ export function JobDetailActions({
               ) : (
                 <SendIcon data-icon="inline-start" />
               )}
-              {actions.isPublishing
-                ? t("job.publishing")
-                : t("common.publish")}
+              {actions.isPublishing ? t("job.publishing") : t("common.publish")}
             </Button>
           </>
         )}
@@ -126,7 +102,7 @@ export function JobDetailActions({
           <>
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               onClick={() => onViewApplications(job.id)}
               disabled={busy}
             >
@@ -144,9 +120,7 @@ export function JobDetailActions({
               ) : (
                 <ArchiveIcon data-icon="inline-start" />
               )}
-              {actions.isArchiving
-                ? t("job.archiving")
-                : t("common.archive")}
+              {actions.isArchiving ? t("job.archiving") : t("common.archive")}
             </Button>
           </>
         )}
@@ -160,9 +134,7 @@ export function JobDetailActions({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("job.detail.dialogs.archiveTitle")}
-            </AlertDialogTitle>
+            <AlertDialogTitle>{t("job.detail.dialogs.archiveTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("job.detail.dialogs.archiveDescription")}
             </AlertDialogDescription>
@@ -171,13 +143,8 @@ export function JobDetailActions({
             <AlertDialogCancel disabled={actions.isArchiving}>
               {t("common.cancel")}
             </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={actions.confirmArchive}
-              disabled={actions.isArchiving}
-            >
-              {actions.isArchiving
-                ? t("job.archiving")
-                : t("common.archive")}
+            <AlertDialogAction onClick={actions.confirmArchive} disabled={actions.isArchiving}>
+              {actions.isArchiving ? t("job.archiving") : t("common.archive")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -191,9 +158,7 @@ export function JobDetailActions({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("job.detail.dialogs.deleteTitle")}
-            </AlertDialogTitle>
+            <AlertDialogTitle>{t("job.detail.dialogs.deleteTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("job.detail.dialogs.deleteDescription")}
             </AlertDialogDescription>
@@ -202,13 +167,8 @@ export function JobDetailActions({
             <AlertDialogCancel disabled={actions.isDeleting}>
               {t("common.cancel")}
             </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={actions.confirmDelete}
-              disabled={actions.isDeleting}
-            >
-              {actions.isDeleting
-                ? t("common.deleting")
-                : t("common.delete")}
+            <AlertDialogAction onClick={actions.confirmDelete} disabled={actions.isDeleting}>
+              {actions.isDeleting ? t("common.deleting") : t("common.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

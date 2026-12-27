@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { JobStatus } from '@common/constants/enums';
+import { todayIsoDate } from '@common/utils/date';
 
 /** Fields required before a draft may go live. */
 export interface PublishableJobFields {
@@ -64,8 +65,4 @@ export function assertPublishable(job: PublishableJobFields): void {
       `Missing required fields for publishing: ${missing.join(', ')}`,
     );
   }
-}
-
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
 }

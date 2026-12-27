@@ -13,6 +13,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import { ApplicationAiReviewService } from './application-ai-review.service';
 import {
@@ -44,15 +45,12 @@ export class ApplicationAiReviewController {
   ): Promise<RetryAiReviewResponseDto> {
     const outcome = await this.aiReview.queue(jobId, body.applicationIds);
 
-    return {
-      success: true,
-      message:
-        outcome.queued === 0
-          ? 'No application could be queued for an AI review'
-          : `AI review queued for ${outcome.queued} application${
-              outcome.queued === 1 ? '' : 's'
-            }`,
-      data: outcome,
-    };
+    const message =
+      outcome.queued === 0
+        ? 'No application could be queued for an AI review'
+        : `AI review queued for ${outcome.queued} application${
+            outcome.queued === 1 ? '' : 's'
+          }`;
+    return successResponse(message, outcome);
   }
 }

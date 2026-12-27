@@ -30,7 +30,7 @@ import {
 import type { Response } from 'express';
 import { PaginationQueryDto } from '@common/dto/pagination-query.dto';
 import { FileType } from '@common/constants/enums';
-import { toPaginationResponse } from '@common/utils/pagination';
+import { paginatedResponse, successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import {
@@ -92,11 +92,7 @@ export class FilesController {
       req.session,
     );
 
-    return {
-      success: true,
-      message: 'File uploaded successfully',
-      data: toFileDto(created),
-    };
+    return successResponse('File uploaded successfully', toFileDto(created));
   }
 
   @Get()
@@ -108,12 +104,12 @@ export class FilesController {
   ): Promise<FileListResponseDto> {
     const result = await this.filesService.listFiles(query, req.session);
 
-    return {
-      success: true,
-      message: 'Files fetched successfully',
-      data: result.data.map(toFileDto),
-      pagination: toPaginationResponse(query, result.meta),
-    };
+    return paginatedResponse(
+      'Files fetched successfully',
+      result.data.map(toFileDto),
+      query,
+      result.meta,
+    );
   }
 
   @Get(':id/content')
@@ -172,11 +168,7 @@ export class FilesController {
   ): Promise<FileResponseDto> {
     const file = await this.filesService.findFileForSession(id, req.session);
 
-    return {
-      success: true,
-      message: 'File fetched successfully',
-      data: toFileDto(file),
-    };
+    return successResponse('File fetched successfully', toFileDto(file));
   }
 
   @Delete(':id')
@@ -191,11 +183,7 @@ export class FilesController {
   ): Promise<FileDeletedResponseDto> {
     await this.filesService.removeForSession(id, req.session);
 
-    return {
-      success: true,
-      message: 'File deleted successfully',
-      data: { id },
-    };
+    return successResponse('File deleted successfully', { id });
   }
 
   @Post(':id/grants')
@@ -218,11 +206,7 @@ export class FilesController {
       req.session.principalId,
     );
 
-    return {
-      success: true,
-      message: 'File shared with candidate',
-      data: toFileGrantDto(grant),
-    };
+    return successResponse('File shared with candidate', toFileGrantDto(grant));
   }
 
   @Delete(':id/grants/:candidateId')
@@ -246,11 +230,7 @@ export class FilesController {
       throw new NotFoundException('File grant not found');
     }
 
-    return {
-      success: true,
-      message: 'File access revoked',
-      data: { fileId: id, candidateId },
-    };
+    return successResponse('File access revoked', { fileId: id, candidateId });
   }
 }
 

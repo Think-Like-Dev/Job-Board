@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Put, Req } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import type { AuthenticatedRequest } from '@modules/auth/auth.types';
 import { UpdateProfileDto } from './dto/profile.dto';
@@ -26,11 +27,10 @@ export class ProfileController {
     @Req() req: AuthenticatedRequest,
   ): Promise<CandidateProfileResponseDto> {
     const profile = await this.read.getLiveProfile(req.session.principalId);
-    return {
-      success: true,
-      message: 'Profile fetched successfully',
-      data: toProfileDto(profile),
-    };
+    return successResponse(
+      'Profile fetched successfully',
+      toProfileDto(profile),
+    );
   }
 
   @Put()
@@ -47,10 +47,9 @@ export class ProfileController {
       req.session.principalId,
       dto,
     );
-    return {
-      success: true,
-      message: 'Profile updated successfully',
-      data: toProfileDto(profile),
-    };
+    return successResponse(
+      'Profile updated successfully',
+      toProfileDto(profile),
+    );
   }
 }

@@ -5,6 +5,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import { RecruiterApplicationsService } from './recruiter-applications.service';
 import { RecruiterApplicationDetailResponseDto } from './dto/application-response.dto';
@@ -32,10 +33,6 @@ export class RecruiterApplicationsController {
     const application =
       await this.recruiterApplicationsService.getApplication(id);
 
-    return {
-      success: true,
-      message: 'Application fetched successfully',
-      data: application,
-    };
+    return successResponse('Application fetched successfully', application);
   }
 }

@@ -14,6 +14,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { successResponse } from '@common/utils/response';
 import { SessionAuth } from '@modules/auth/session-auth.decorator';
 import {
   CreateSkillDto,
@@ -38,11 +39,10 @@ export class SkillsController {
   async search(@Query() query: SkillQueryDto): Promise<SkillListResponseDto> {
     const skills = await this.skillsService.search(query.search);
 
-    return {
-      success: true,
-      message: 'Skills fetched successfully',
-      data: skills.map(toSkillDto),
-    };
+    return successResponse(
+      'Skills fetched successfully',
+      skills.map(toSkillDto),
+    );
   }
 
   @Post()
@@ -59,11 +59,10 @@ export class SkillsController {
     const { skill, created } = await this.skillsService.findOrCreate(dto.name);
     res.status(created ? HttpStatus.CREATED : HttpStatus.OK);
 
-    return {
-      success: true,
-      message: created ? 'Skill created successfully' : 'Skill already exists',
-      data: toSkillDto(skill),
-    };
+    const message = created
+      ? 'Skill created successfully'
+      : 'Skill already exists';
+    return successResponse(message, toSkillDto(skill));
   }
 }
 
